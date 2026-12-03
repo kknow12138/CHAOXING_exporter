@@ -298,6 +298,93 @@ function loadParser(html, url = 'https://mooc1.chaoxing.com/work/view') {
   return { ...state, parser: new state.window.QuestionExportParser() };
 }
 
+test('Chaoxing uses the question heading instead of an option fontLabel', async () => {
+  const state = loadParser(`<div class="questionLi"><h3 class="mark_name">1. 【单选题】析取范式的定义是？</h3>
+    <ul><li><span class="fontLabel">A 一个合取子句</span></li><li><span class="fontLabel">B 只有一个析取子句</span></li></ul></div>`);
+  const elements = state.parser.findQuestions();
+  assert.equal(elements.length, 1);
+  const question = state.parser.parseQuestion(elements[0], 0);
+  assert.equal(question.title, '析取范式的定义是？');
+  assert.match(await wordXml(question), /析取范式的定义是？/);
+  const html = await htmlExport(question);
+  assert.equal(parseHTML(html).document.querySelector('.stem').textContent, '析取范式的定义是？');
+});
+
+test('Chaoxing title selection skips option clearfix nodes and keeps all stem paragraphs', () => {
+  const state = loadParser(`<div class="TiMu"><div class="stem"><p>已知关系 R。</p><p>下列结论成立的是？</p></div>
+    <ul class="Zy_ulTop"><li class="clearfix">A 反对称性</li><li class="clearfix">B 反身性</li></ul></div>`);
+  const question = state.parser.parseQuestion(state.document.querySelector('.TiMu'), 0);
+  assert.equal(question.title, '已知关系 R。 下列结论成立的是？');
+});
+
+test('Chaoxing keeps a stem outside a nested questionInfo option container', () => {
+  const state = loadParser(`<div class="TiMu"><h3 class="Zy_TItle">1. 【单选题】谓词公式包含哪些量词？</h3>
+    <div class="questionInfo"><ul><li>A 全称量词和存在量词</li><li>B 没有量词</li></ul><button>标记</button></div></div>`);
+  const elements = state.parser.findQuestions();
+  assert.equal(elements.length, 1);
+  const question = state.parser.parseQuestion(elements[0], 0);
+  assert.equal(question.title, '谓词公式包含哪些量词？');
+});
+
+test('Chaoxing title fallback retains the stem when option classes are shared', () => {
+  const state = loadParser(`<div class="questionLi"><div>一个公式的自由变元是指什么？</div>
+    <ul><li><span class="fontLabel">A 未被量词约束的变元</span></li><li><span class="fontLabel">B 被量词约束的变元</span></li></ul></div>`);
+  const question = state.parser.parseQuestion(state.document.querySelector('.questionLi'), 0);
+  assert.equal(question.title, '一个公式的自由变元是指什么？');
+});
+
+test('Chaoxing does not export the first option as a missing stem', () => {
+  const state = loadParser(`<div class="questionLi"><ul><li><span class="fontLabel">A 对</span></li><li><span class="fontLabel">B 错</span></li></ul></div>`);
+  assert.throws(() => state.parser.parseQuestion(state.document.querySelector('.questionLi'), 0), /第1题.*题干/);
+});
+
+test('Chaoxing preserves multi-paragraph title containers and image-only stems', () => {
+  for (const stem of [
+    '<div class="Zy_TItle"><div class="clearfix">已知集合 A。</div><p>判断下列结论。</p></div>',
+    '<h3 class="mark_name"><img src="/stem.png" alt="题干图"></h3>'
+  ]) {
+    const state = loadParser(`<div class="questionLi">${stem}<ul class="Zy_ulTop"><li>A 选项一</li><li>B 选项二</li></ul></div>`);
+    const question = state.parser.parseQuestion(state.document.querySelector('.questionLi'), 0);
+    if (stem.includes('<img')) {
+      assert.equal(question.titleImages[0]?.src, 'https://mooc1.chaoxing.com/stem.png');
+    } else {
+      assert.equal(question.title, '已知集合 A。 判断下列结论。');
+    }
+  }
+});
+
+test('Chaoxing keeps separate questions inside a shared TiMu wrapper', () => {
+  const state = loadParser(`<div class="TiMu"><div class="questionInfo"><h3 class="qtContent">1. 【单选题】第一道题干是什么？</h3>
+    <ul><li>A 第一选项</li><li>B 第二选项</li></ul></div>
+    <div class="questionInfo"><h3 class="qtContent">2. 【单选题】第二道题干是什么？</h3><ul><li>A 第一选项</li><li>B 第二选项</li></ul></div></div>`);
+  const elements = state.parser.findQuestions();
+  assert.equal(elements.length, 2);
+  assert.deepEqual(Array.from(elements, (element, index) => state.parser.parseQuestion(element, index).title), ['第一道题干是什么？', '第二道题干是什么？']);
+});
+
+test('Chaoxing option images cannot substitute for an unreadable stem', () => {
+  const state = loadParser(`<div class="questionLi"><h3 class="mark_name">1. 【单选题】</h3>
+    <ul class="Zy_ulTop"><li><span class="fontLabel">A <img src="/one.png"></span></li><li><span class="fontLabel">B <img src="/two.png"></span></li></ul></div>`);
+  assert.throws(() => state.parser.parseQuestion(state.document.querySelector('.questionLi'), 0), /第1题.*题干/);
+});
+
+test('Chaoxing content and all-frame extraction reject an incomplete paper with the question number', async () => {
+  const state = loadParser(`<div class="questionLi"><h3 class="qtContent">1. 【单选题】第一道完整题干是什么？</h3><ul><li>A 选项一</li><li>B 选项二</li></ul></div>
+    <div class="questionLi"><ul><li class="fontLabel">A 选项一</li><li class="fontLabel">B 选项二</li></ul></div>`);
+  state.context.QuestionExportParser = state.window.QuestionExportParser;
+  let handler;
+  state.context.chrome.runtime.onMessage = { addListener: (listener) => { handler = listener; } };
+  vm.runInContext(fs.readFileSync(path.join(root, 'content/content.js'), 'utf8'), state.context);
+  const contentResult = await new Promise((resolve) => handler({ action: 'extractQuestions' }, {}, resolve));
+  const [{ result: frameResult }] = await state.context.runExtractorInAllFrames(1);
+  for (const result of [contentResult, frameResult]) {
+    assert.equal(result.success, false);
+    assert.equal(result.fatal, true);
+    assert.match(result.error, /第2题.*题干/);
+    assert.ok(!result.data);
+  }
+});
+
 test('Chaoxing parser keeps answer, my-answer and analysis images in their own sections', () => {
   const state = loadParser(`<div class="questionLi"><h3 class="qtContent">简答题：说明图示<img src="/stem.png"></h3>
     <div class="mark_answer"><dl class="mark_fill colorDeep"><dt>我的答案：</dt><dd><img src="/mine.png"></dd></dl>

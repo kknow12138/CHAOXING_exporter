@@ -66,7 +66,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       } catch (error) {
         sendResponse({
           success: false,
-          fatal: error.code === 'FONT_DECRYPTION_FAILED',
+          fatal: error.code === 'FONT_DECRYPTION_FAILED' || error.code === 'QUESTION_STEM_MISSING',
           error: error.message
         });
       }

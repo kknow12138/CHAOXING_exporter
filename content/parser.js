@@ -38,18 +38,17 @@ class QuestionExportParser {
         ],
         questionTitle: [
           '.qtContent',
-          '.Zy_TItle .clearfix',
           '.Zy_TItle',
           '.newZy_TItle',
           '.Cy_TItle',
-          '.TiMu .clearfix',
-          '.TiMu',
           '.questionTitle',
           '.question-title',
           '.stem',
-          '.fontLabel',
           '.topic-title',
-          '.e-q-q'
+          '.e-q-q',
+          '.mark_name',
+          '.TiMu .clearfix',
+          '.fontLabel'
         ],
         options: [
           '.mark_letter li',
@@ -716,8 +715,14 @@ class QuestionExportParser {
       );
     }
 
-    // .subject_tab 和 .questionInfo 自身即为题目根节点，但若嵌套在 .mark_item 中也无妨
     if (element.matches('.subject_tab, .questionInfo')) {
+      const outer = element.parentElement?.closest('.TiMu, .questionLi, .Py_tk, .TiMuDiv, [class*="TiMu"]');
+      // 单题的选项容器可能复用题目类名；多题共用的外层则不能合并。
+      if (outer && !Array.from(outer.querySelectorAll('.subject_tab, .questionInfo')).some((other) => {
+        return other !== element && !other.contains(element) && !element.contains(other);
+      })) {
+        return outer;
+      }
       return element;
     }
 
@@ -889,6 +894,11 @@ class QuestionExportParser {
   parseChaoxingQuestion(questionElement, index) {
     const blockType = this.getChaoxingBlockType(questionElement);
     const rawTitle = this.extractChaoxingTitle(questionElement);
+    if (rawTitle === '未找到题目') {
+      const error = new Error(`第${index + 1}题未能读取题干，请确认题目完整显示后重试导出`);
+      error.code = 'QUESTION_STEM_MISSING';
+      throw error;
+    }
     const optionGroups = this.extractChaoxingEmbeddedOptionGroups(questionElement, rawTitle);
     const title = optionGroups.length > 0
       ? this.stripChaoxingEmbeddedOptions(rawTitle, optionGroups)
@@ -992,29 +1002,39 @@ class QuestionExportParser {
       return fallbackText;
     }
 
-    return this.extractImagesFromNode(element).length > 0 ? '图片题目' : '未找到题目';
+    return this.extractChaoxingTitleImages(element).length > 0 ? '图片题目' : '未找到题目';
   }
 
   findChaoxingTitleElement(element) {
-    const titleSelectors = [
-      '.qtContent',
-      '.Zy_TItle .clearfix',
-      '.Zy_TItle',
-      '.newZy_TItle',
-      '.Cy_TItle',
-      '.TiMu .clearfix',
-      '.questionTitle',
-      '.question-title',
-      '.fontLabel',
-      '.stem',
-      '.topic-title',
-      '.e-q-q'
-    ];
+    const excludedSelector = [
+      ...this.selectors.options,
+      ...this.selectors.answerBox,
+      '.Zy_ulTop li',
+      '.Cy_ulTop li',
+      '.ulTop li',
+      '.optionLi',
+      '.option-item',
+      '.e-q-options li',
+      'label',
+      'button'
+    ].join(', ');
 
-    for (const selector of titleSelectors) {
-      const titleElement = element.querySelector(selector);
-      if (titleElement) {
-        return titleElement;
+    for (const selector of this.platformConfigs.chaoxing.questionTitle) {
+      for (const titleElement of element.querySelectorAll(selector)) {
+        const excluded = titleElement.closest(excludedSelector);
+        if (excluded && element.contains(excluded)) {
+          continue;
+        }
+
+        const text = this.cleanChaoxingTitleText(this.extractReadableText(titleElement));
+        const weakSelector = selector === '.fontLabel' || selector === '.TiMu .clearfix';
+        if (weakSelector && this.isOptionLikeText(text)) {
+          continue;
+        }
+
+        if ((text && !this.isQuestionTypeOnlyText(text)) || this.extractImagesFromNode(titleElement).length > 0) {
+          return titleElement;
+        }
       }
     }
 
