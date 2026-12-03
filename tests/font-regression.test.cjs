@@ -81,6 +81,17 @@ test('unknown encrypted font fails clearly instead of falling back to static or 
   assert.throws(() => decryptor.decryptNodeText(document.querySelector('span')), /字体/);
 });
 
+test('exam results retain plain stems when the CSS font is undeclared', async () => {
+  const { window, document, decryptor } = await state('<h4 data-test-font="exam-data-decrypt-font">题干原文</h4>');
+  window.location = new URL('https://examination.xuetangx.com/result/12345');
+  document.fonts = new Set([{ family: 'MathJax_Main' }]);
+  const heading = document.querySelector('h4');
+  assert.equal(decryptor.decryptNodeText(heading), '题干原文');
+
+  document.fonts.add({ family: 'exam-data-decrypt-font' });
+  assert.throws(() => decryptor.decryptNodeText(heading), /字体/);
+});
+
 test('failed and ambiguous current fonts cannot silently export substituted text', async () => {
   for (const fonts of [
     [{ fontFamily: 'font-cxsecret', url: 'https://example.invalid/failed.ttf', map: null }],

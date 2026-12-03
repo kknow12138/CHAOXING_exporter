@@ -1,5 +1,7 @@
 class QuestionExportParser {
   constructor() {
+    const { origin, pathname } = window.location;
+    this.isYuketangExamResult = origin === 'https://examination.xuetangx.com' && /^\/result\/\d+\/?$/.test(pathname);
     this.platform = this.detectPlatform();
     this.platformConfigs = this.createPlatformConfigs();
     this.selectors = this.platformConfigs[this.platform] || this.platformConfigs.generic;
@@ -532,7 +534,7 @@ class QuestionExportParser {
       return 'chaoxing';
     }
 
-    if (host.includes('yuketang.cn')) {
+    if (this.isYuketangExamResult || host.includes('yuketang.cn')) {
       return 'yuketang';
     }
 
@@ -548,6 +550,10 @@ class QuestionExportParser {
   }
 
   findQuestions() {
+    if (this.isYuketangExamResult) {
+      return Array.from(document.querySelectorAll('.exam-main--content .subject-item > .result_item'));
+    }
+
     // 学习通：优先按 .mark_item 题型块拆题（题型从块头精准读取）
     if (this.platform === 'chaoxing') {
       const blockQuestions = this.findChaoxingQuestionsByBlocks();
@@ -855,6 +861,10 @@ class QuestionExportParser {
   }
 
   parseQuestion(questionElement, index) {
+    if (this.isYuketangExamResult) {
+      return this.parseYuketangExamResultQuestion(questionElement, index);
+    }
+
     if (this.platform === 'chaoxing') {
       return this.parseChaoxingQuestion(questionElement, index);
     }
@@ -889,6 +899,55 @@ class QuestionExportParser {
 
     question.type = this.inferQuestionType(question, questionElement);
     return question;
+  }
+
+  parseYuketangExamResultQuestion(element, index) {
+    const header = this.extractReadableText(element.querySelector(':scope > .item-type'));
+    const heading = header.match(/^(\d+)\s*[.．、]\s*([^\s(（]+)/);
+    const number = heading ? Number(heading[1]) : index + 1;
+    const body = element.querySelector(':scope > .item-body');
+    const stem = body?.querySelector(':scope > h4');
+    const title = this.extractReadableText(stem);
+    const titleImages = this.extractImagesFromNode(stem);
+    if (!title && titleImages.length === 0) {
+      const error = new Error(`第${number}题未能读取题干，请确认题目完整显示后重试导出`);
+      error.code = 'QUESTION_STEM_MISSING';
+      throw error;
+    }
+
+    const rows = body.querySelectorAll('.list-unstyled-radio > li, .list-unstyled-checkbox > li');
+    const options = Array.from(rows, (row, optionIndex) => {
+      const label = this.extractReadableText(row.querySelector('.radioInput, .checkboxInput'));
+      const content = row.querySelector('.radioText, .checkboxText');
+      return {
+        label: label || String.fromCharCode(65 + optionIndex),
+        text: this.extractReadableText(content),
+        images: this.extractImagesFromNode(content),
+        isChecked: Boolean(row.querySelector('[aria-checked="true"], input:checked, label.is-checked'))
+      };
+    });
+
+    const footer = element.querySelector('.item-footer');
+    const grading = footer?.getClientRects().length ? footer : null;
+    const correctAnswer = grading ? this.extractCorrectAnswer(grading) : null;
+    const myAnswer = options.length > 0
+      ? options.filter((option) => option.isChecked).map((option) => option.label).join('、') || null
+      : (grading && this.extractMyAnswer(grading)) || this.extractMyAnswer(body);
+
+    return {
+      number,
+      type: heading?.[2] || this.inferQuestionType({ title, options }, element),
+      title,
+      titleImages,
+      options,
+      myAnswer,
+      correctAnswer,
+      analysis: grading ? this.extractAnalysis(grading) : null,
+      score: grading ? this.extractScore(grading) : null,
+      myAnswerImages: grading ? this.extractSectionImages(grading, 'mine') : [],
+      answerImages: grading ? this.extractSectionImages(grading, 'answer') : [],
+      analysisImages: grading ? this.extractSectionImages(grading, 'analysis') : []
+    };
   }
 
   parseChaoxingQuestion(questionElement, index) {

@@ -102,7 +102,7 @@ async function handlePlatformExtract(platform) {
       return;
     }
 
-    const response = await extractQuestionsFromTab(tab.id, platform);
+    const response = await extractQuestionsFromTab(tab.id, platform, tab.url);
 
     if (!response.success) {
       throw new Error(response.error);
@@ -155,7 +155,7 @@ async function generateAndDownload(data) {
   }
 }
 
-async function extractQuestionsFromTab(tabId, platform) {
+async function extractQuestionsFromTab(tabId, platform, url) {
   if (platform === 'chaoxing') {
     const frameResponse = await extractQuestionsFromAllFrames(tabId);
     if (frameResponse && (frameResponse.success || frameResponse.fatal)) {
@@ -163,7 +163,7 @@ async function extractQuestionsFromTab(tabId, platform) {
     }
   }
 
-  if (platform === 'yuketang') {
+  if (platform === 'yuketang' && !isYuketangExamResultPage(url)) {
     const aiExerciseResponse = await extractYuketangAiExerciseFromAllFrames(tabId);
     if (aiExerciseResponse?.recognized && !aiExerciseResponse.success) {
       return aiExerciseResponse;
@@ -876,10 +876,19 @@ function isSupportedPlatformPage(url, platform) {
 
   try {
     const { hostname } = new URL(url);
+    if (platform === 'yuketang' && isYuketangExamResultPage(url)) {
+      return true;
+    }
     return platformConfigs[platform].hosts.some((host) => isHostMatch(hostname, host));
   } catch (error) {
     return false;
   }
+}
+
+function isYuketangExamResultPage(url) {
+  if (!url) return false;
+  const { origin, pathname } = new URL(url);
+  return origin === 'https://examination.xuetangx.com' && /^\/result\/\d+\/?$/.test(pathname);
 }
 
 function isHostMatch(hostname, allowedHost) {

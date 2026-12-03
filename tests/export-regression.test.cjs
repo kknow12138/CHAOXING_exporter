@@ -298,6 +298,65 @@ function loadParser(html, url = 'https://mooc1.chaoxing.com/work/view') {
   return { ...state, parser: new state.window.QuestionExportParser() };
 }
 
+test('the Rain Classroom button exports all exam result rows with submitted answers', async () => {
+  const url = 'https://examination.xuetangx.com/result/12345?isFrom=2';
+  const rows = Array.from({ length: 12 }, (_, index) => `<div class="subject-item"><div class="result_item">
+    <div class="item-type">${index + 1}.单选题 <span>(1分)</span></div>
+    <div class="item-body"><h4 class="exam-font"><p>第${index + 1}道题要求选择错误的说法。</p></h4>
+    <ul class="list-unstyled-radio exam-font"><li><label role="radio" aria-disabled="true">
+      <input type="radio" disabled value="B"><span class="radioInput">A</span><span class="radioText"><p>选项甲</p></span>
+    </label></li><li><label role="radio" aria-disabled="true" aria-checked="true" class="is-checked">
+      <input type="radio" disabled value="A"><span class="radioInput">B</span><span class="radioText"><p>选项乙</p></span>
+    </label></li></ul></div></div></div>`).join('');
+  const state = loadParser(`<div class="header-title">样例考试</div><div class="exam-main--content">${rows}</div>`, url);
+  state.document.body.insertAdjacentHTML('beforeend', '<div id="status"></div><div id="result"></div>');
+  const injections = [];
+  let contentListener;
+  state.context.chrome.tabs.sendMessage = async (_tabId, message) => {
+    if (!contentListener) throw new Error('Receiving end does not exist');
+    return new Promise((resolve) => contentListener(message, {}, resolve));
+  };
+  state.context.chrome.scripting.executeScript = async (details) => {
+    injections.push(details);
+    state.context.chrome.runtime.onMessage = { addListener: (listener) => { contentListener = listener; } };
+    vm.runInContext(fs.readFileSync(path.join(root, 'content/content.js'), 'utf8'), state.context);
+  };
+
+  await state.context.handlePlatformExtract('yuketang');
+  assert.equal(injections.length, 1);
+  assert.equal(injections[0].target.allFrames, false);
+  assert.ok(injections[0].files.includes('content/parser.js'));
+  assert.equal(state.messages[0].action, 'generateDocx');
+  const data = state.messages[0].data;
+  assert.equal(data.title, '样例考试');
+  assert.equal(data.platform, 'yuketang');
+  assert.equal(data.totalCount, 12);
+  assert.equal(data.questions[11].number, 12);
+  for (const question of data.questions) {
+    assert.equal(question.type, '单选题');
+    assert.equal(question.title, `第${question.number}道题要求选择错误的说法。`);
+    assert.deepEqual(Array.from(question.options, ({ label, text }) => [label, text]), [['A', '选项甲'], ['B', '选项乙']]);
+    assert.equal(question.myAnswer, 'B');
+    assert.equal(question.correctAnswer, null);
+    assert.equal(question.score, null);
+  }
+
+  state.context.getSelectedExportFormat = () => 'html';
+  await state.context.handlePlatformExtract('yuketang');
+  assert.equal(injections.length, 1);
+  const html = parseHTML(await state.blobs[0].text()).document;
+  assert.equal(html.querySelectorAll('.q').length, 12);
+  assert.match(html.querySelector('.mine').textContent, /我的答案：B/);
+  assert.equal(html.querySelectorAll('.ans, .opt.correct').length, 0);
+  const xml = await wordXml(data.questions[0]);
+  assert.match(xml, /我的答案:/);
+  assert.doesNotMatch(xml, />\s*答案:/);
+
+  for (const unsupported of ['https://examination.xuetangx.com/exam/12345', 'https://other.xuetangx.com/result/12345']) {
+    assert.equal(state.context.isSupportedPlatformPage(unsupported, 'yuketang'), false);
+  }
+});
+
 test('Chaoxing uses the question heading instead of an option fontLabel', async () => {
   const state = loadParser(`<div class="questionLi"><h3 class="mark_name">1. 【单选题】析取范式的定义是？</h3>
     <ul><li><span class="fontLabel">A 一个合取子句</span></li><li><span class="fontLabel">B 只有一个析取子句</span></li></ul></div>`);
