@@ -294,11 +294,11 @@ async function extractYuketangAiExerciseFromAllFrames(tabId) {
   return bestResponse || null;
 }
 
-async function runYuketangAiExerciseExtractorInAllFrames(tabId) {
+async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSections = false) {
   try {
     return await chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
-      func: async () => {
+      func: async (readHomeworkSections) => {
         try {
         const waitOnce = (ms = 1000) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -315,6 +315,11 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId) {
 
         if (!isYuketangHost || (!isIframeExercise && orderButtons.length === 0)) {
           return { success: false, error: 'not yuketang ai exercise frame' };
+        }
+
+        if (readHomeworkSections && (!isIframeExercise ||
+            !document.querySelector('.subject-item > .item-body .subjective-remark'))) {
+          return null;
         }
 
         for (let attempt = 0; window.fontDecryptor && !window.fontDecryptor.isReady() && attempt < 150; attempt += 1) {
@@ -532,6 +537,10 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId) {
         };
 
         const findQuestionPanel = () => {
+          if (readHomeworkSections) {
+            return visibleElements('.subject-item > .item-body')[0]?.parentElement || null;
+          }
+
           const selectors = [
             '.question-main',
             '.question-content',
@@ -735,6 +744,31 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId) {
             return null;
           }
 
+          if (readHomeworkSections) {
+            const number = Number(panel.querySelector('.item-type')?.textContent.match(/^\s*(\d+)\s*[.．、]/)?.[1]);
+            if (number !== fallbackNumber) return null;
+
+            const fields = { number };
+            const mine = panel.querySelector('.my-answer-content');
+            if (mine) {
+              fields.myAnswer = readVisibleText(mine);
+              fields.myAnswerHtml = sanitizeRichHtml(mine);
+              fields.myAnswerImages = extractImages(mine);
+            }
+            const explanation = panel.querySelector('.problem-explain__analysis');
+            const analysis = explanation?.querySelector('.problem-explain__analysis-content');
+            const toggle = explanation?.querySelector('.problem-explain__toggle');
+            if (analysis && (isVisible(analysis) || isVisible(toggle))) {
+              fields.analysis = readVisibleText(analysis);
+              fields.analysisHtml = sanitizeRichHtml(analysis);
+              fields.analysisImages = extractImages(analysis);
+            }
+            if (panel.querySelector('.problem-open-remark')?.textContent.includes('未批改')) {
+              fields.score = null;
+            }
+            return fields;
+          }
+
           const title = extractTitle(panel);
           const titleNode = findTitleNode(panel);
           const titleImages = extractImages(titleNode);
@@ -794,7 +828,10 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId) {
             const loading = visibleElements('[aria-busy="true"], .el-loading-mask, .loading-mask').length > 0;
             if (!loading && snapshot && (alreadySelected || snapshot !== previousSnapshot)) {
               stableCount = snapshot === lastSnapshot ? stableCount + 1 : 1;
-              if (stableCount >= 3) return parseCurrentQuestion(order);
+              if (stableCount >= 3) {
+                const question = parseCurrentQuestion(order);
+                if (question) return question;
+              }
             } else {
               stableCount = 0;
             }
@@ -803,21 +840,29 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId) {
           return null;
         };
 
-        if (sortedButtons.length === 0) {
-          const question = parseCurrentQuestion(1);
-          if (question) {
-            questions.push(question);
-          }
-        } else {
-          for (const { button, order } of sortedButtons) {
-            const previousSnapshot = panelSnapshot();
-            const alreadySelected = button.matches('.active, .selected, .current, .on, [aria-current="true"], [aria-selected="true"]');
-            button.click();
-            const question = await waitForQuestion(order, previousSnapshot, alreadySelected);
-            if (!question) {
-              return { success: false, recognized: true, error: `第 ${order} 题未完成切换或加载，无法确认题目完整，请加载页面后重试` };
+        const selectedButton = '.active, .selected, .current, .on, [aria-current="true"], [aria-selected="true"]';
+        const initialButton = sortedButtons.find(({ button }) => button.matches(selectedButton))?.button;
+        try {
+          if (sortedButtons.length === 0) {
+            const question = parseCurrentQuestion(1);
+            if (question) {
+              questions.push(question);
             }
-            questions.push(question);
+          } else {
+            for (const { button, order } of sortedButtons) {
+              const previousSnapshot = panelSnapshot();
+              const alreadySelected = button.matches(selectedButton);
+              if (!alreadySelected) button.click();
+              const question = await waitForQuestion(order, previousSnapshot, alreadySelected);
+              if (!question) {
+                return { success: false, recognized: true, error: `第 ${order} 题未完成切换或加载，无法确认题目完整，请加载页面后重试` };
+              }
+              questions.push(question);
+            }
+          }
+        } finally {
+          if (readHomeworkSections && initialButton && !initialButton.matches(selectedButton)) {
+            initialButton.click();
           }
         }
 
@@ -840,7 +885,8 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId) {
         } catch (error) {
           return { success: false, recognized: true, fatal: true, error: error.message };
         }
-      }
+      },
+      args: [readHomeworkSections]
     });
   } catch (error) {
     return [];
@@ -1178,7 +1224,24 @@ async function extractYuketangLmsGraphExercise(tabId, url) {
     args: [classroomId, exerciseId]
   });
 
-  return result?.result ?? { success: false, error: '作业抓取脚本注入失败' };
+  const response = result?.result ?? { success: false, error: '作业抓取脚本注入失败' };
+  if (!response.success) return response;
+
+  // 学习空间主观题的作答与解析使用页面显示的内容，题干等字段沿用作业接口。
+  const sections = await runYuketangAiExerciseExtractorInAllFrames(tabId, true);
+  const failure = sections.find(({ result }) => result?.recognized && !result.success);
+  if (failure) return failure.result;
+
+  const homework = pickBestFrameResponse(sections);
+  if (!homework) return response;
+
+  const byNumber = new Map(homework.data.questions.map((question) => [question.number, question]));
+  const questions = response.data.questions;
+  if (byNumber.size !== questions.length || questions.some(({ number }) => !byNumber.has(number))) {
+    return { success: false, error: '页面题号与作业题目不一致，请刷新作业页面后重试导出' };
+  }
+  response.data.questions = questions.map((question) => ({ ...question, ...byNumber.get(question.number) }));
+  return response;
 }
 
 // 注入 MAIN world，调用 cards detlist API 提取题目

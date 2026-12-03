@@ -187,6 +187,76 @@ test('AI workspace API preserves zero answers and analysis images', async () => 
   assert.equal(result.data.questions[0].analysisImages[0].src, 'https://changjiang.yuketang.cn/analysis.png');
 });
 
+test('AI workspace exports submitted subjective work with its collapsed analysis by question number', async () => {
+  const state = lmsState([
+    { content: { TypeText: '主观题', Body: '第一题题干' }, user: { my_answer: [{ content: '接口中的作答' }], my_score: '-1.00' } },
+    { content: { TypeText: '主观题', Body: '第二题题干' }, user: { my_answer: [{ content: '接口中的作答' }], my_score: 0 } }
+  ]);
+  const frameUrl = new URL('/v2/web/iframe-exercise/12/34', state.context.location.href);
+  const baseScript = state.context.chrome.scripting.executeScript;
+  Object.defineProperty(state.window.HTMLElement.prototype, 'offsetParent', {
+    configurable: true, get() { return this.parentElement; }
+  });
+  state.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 600, height: 200 });
+  state.context.getComputedStyle = (node) => ({ display: node.style.display || 'block', visibility: 'visible', opacity: '1' });
+  state.document.body.insertAdjacentHTML('beforeend', `<div class="list-inline">
+    <div class="subject-item J_order" data-order="1">1</div>
+    <div class="subject-item J_order active" data-order="2">2</div>
+    </div><main id="homework-frame"></main>`);
+  const buttons = Array.from(state.document.querySelectorAll('.J_order'));
+  const work = state.document.querySelector('#homework-frame');
+  const showQuestion = (number) => {
+    work.innerHTML = `<div class="subject-item">
+      <div class="item-type">${number}.主观题 <span>(10分)</span></div>
+      <div class="item-body"><div class="subject-answer-container">
+        <div class="problem-body">页面题干</div>
+        <div class="subjective-remark"><div class="problem-open-remark">${number === 1 ? '未批改' : '0分'}</div><div class="problem-explain__analysis">
+          <div class="problem-explain__analysis-header">答案解析<div class="problem-explain__toggle">展开</div></div>
+          <div class="problem-explain__analysis-content" style="display:none"><p>第${number}题的解析正文</p><img src="${png}" alt="解析配图"></div>
+          <div class="problem-explain__analysis-footer"><button>收起</button></div>
+        </div></div>
+        <div class="subject-edit-container">我的答案<div class="my-answer-content">第${number}题的完整作答<img src="${png}" alt="作答配图"></div></div>
+      </div></div>
+    </div>`;
+  };
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      buttons.forEach((item) => item.classList.toggle('active', item === button));
+      showQuestion(Number(button.dataset.order));
+    });
+  }
+  showQuestion(2);
+  state.context.chrome.scripting.executeScript = async (options) => {
+    if (!options.target.allFrames) return baseScript(options);
+    const oldLocation = state.context.location;
+    try {
+      state.context.location = frameUrl;
+      return await baseScript(options);
+    } finally {
+      state.context.location = oldLocation;
+    }
+  };
+
+  await state.context.handlePlatformExtract('yuketang');
+  assert.equal(state.messages[0].data.totalCount, 2);
+  assert.equal(state.document.querySelector('.J_order.active').dataset.order, '2');
+  assert.equal(work.querySelector('.problem-explain__analysis-content').style.display, 'none');
+  const questions = state.messages[0].data.questions;
+  assert.equal(questions[0].score, null);
+  assert.equal(questions[1].score, 0);
+  assert.deepEqual(Array.from(questions, ({ title, myAnswer, analysis }) => [title, myAnswer, analysis]), [
+    ['第一题题干', '第1题的完整作答', '第1题的解析正文'],
+    ['第二题题干', '第2题的完整作答', '第2题的解析正文']
+  ]);
+  const xml = await wordXml(questions[0]);
+  const html = parseHTML(await htmlExport(questions[0])).document;
+  for (const text of ['第1题的完整作答', '第1题的解析正文', '作答配图', '解析配图']) assert.ok(xml.includes(text));
+  assert.match(html.querySelector('.mine').textContent, /第1题的完整作答/);
+  assert.match(html.querySelector('.analysis').textContent, /第1题的解析正文/);
+  assert.equal(html.querySelector('.analysis img').alt, '解析配图');
+  assert.doesNotMatch(html.querySelector('.analysis').textContent, /展开|收起/);
+});
+
 test('AI workspace decryption preserves nested images and does not decode twice', async () => {
   const state = lmsState([{ content: { Body: '<span class="xuetangx-com-encrypted-font">甲<span class="xuetangx-com-encrypted-font">甲</span><img src="/inside.png"></span>' } }], '/current.ttf');
   state.window.fontDecryptor._buildDynamicMapping = async () => new Map([['甲', '乙'], ['乙', '丙']]);
