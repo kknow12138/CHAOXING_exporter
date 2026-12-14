@@ -994,6 +994,10 @@ class QuestionExportParser {
       type: questionType
     };
 
+    if (options.length) {
+      const labels = this.extractReadableText(questionElement.querySelector('.mark_key .rightAnswerContent'));
+      if (/^[A-H]+$/.test(labels)) question.correctLabels = [...labels];
+    }
     return question;
   }
 
@@ -1511,7 +1515,10 @@ class QuestionExportParser {
       return fillAnswer;
     }
 
-    // 先尝试文字定位答案块（不依赖 class 名）
+    // 作业详情页在选项字母旁另有读屏文本，整块读取会重复选项内容。
+    const key = this.extractReadableText(element.querySelector('.mark_key .rightAnswerContent'));
+    if (key) return this.cleanChaoxingAnswerText(key);
+
     const answerBlock = this.findChaoxingAnswerBlock(element);
     if (answerBlock) {
       const blockText = this.cleanText(this.extractReadableText(answerBlock));
@@ -1531,7 +1538,9 @@ class QuestionExportParser {
       return fillAnswer;
     }
 
-    // 先尝试文字定位答案块（不依赖 class 名）
+    const key = this.extractReadableText(element.querySelector('.mark_key .stuAnswerContent'));
+    if (key) return this.cleanChaoxingAnswerText(key);
+
     const answerBlock = this.findChaoxingAnswerBlock(element);
     if (answerBlock) {
       const blockText = this.cleanText(this.extractReadableText(answerBlock));
@@ -1567,7 +1576,10 @@ class QuestionExportParser {
 
         const parts = Array.from(list.children)
           .filter((child) => child.tagName && child.tagName.toLowerCase() === 'dd')
-          .map((child) => this.cleanChaoxingAnswerText(this.extractReadableText(child)))
+          .map((child) => {
+            const content = kind === 'mine' ? child.querySelector('.stuAnswerContent') : null;
+            return this.cleanChaoxingAnswerText(this.extractReadableText(content || child));
+          })
           .filter(Boolean);
 
         if (parts.length > 0) {

@@ -761,3 +761,51 @@ test('HTML rich images inherit the export width constraint', async () => {
   assert.match(styles, /\.rich img[^{}]*\{[^{}]*max-width:100%[^{}]*height:auto/);
   assert.ok(document.querySelector('.rich img'));
 });
+
+test('Chaoxing work/view keeps marked answers separate from accessibility text and grading icons', async () => {
+  let number = 0;
+  const block = (type, count, body) => `<div class="mark_item"><h2 class="type_tit">${type}（共${count}题）</h2>
+    ${Array.from({ length: count }, () => `<div class="questionLi singleQuesId"><div class="aiArea"><div class="aiAreaContent">
+      <h3 class="mark_name">${++number}. <span class="colorShallow">(${type})</span><span class="qtContent workTextWrap">第${number}题的题干</span></h3>
+      ${body}</div><a class="aiAssistant">AI讲解</a></div></div>`).join('')}</div>`;
+  const choice = (key) => `<ul class="mark_letter qtDetail"><li>A. 甲</li><li>B. 乙</li><li>C. 丙</li></ul>
+    <div class="mark_answer"><div class="mark_key clearfix">
+      <span class="colorDeep"><i>我的答案:</i><span class="stuAnswerContent">A</span></span>
+      <span class="element-invisible-hidden colorDeep">:甲;</span>
+      <span class="colorGreen"><i>正确答案:</i><span class="rightAnswerContent">${key}</span></span>
+      <span class="element-invisible-hidden colorGreen">:${key === 'B' ? '乙;' : '乙; 丙;'}</span>
+    </div><div class="analysis"><i>答案解析：</i></div></div>`;
+  const written = (mine, standard) => `<div class="mark_answer">
+    <dl class="mark_fill colorDeep"><dt>我的答案：</dt>${mine}</dl>
+    <dl class="mark_fill colorGreen"><dt>正确答案：</dt>${standard}</dl></div>`;
+  const state = loadParser('<h2 class="mark_title">练习一</h2>' +
+    block('单选题', 15, choice('B').replace('B. 乙', 'B. chá')) + block('多选题', 4, choice('BC')) +
+    block('填空题', 2, written(
+      '<dd><span class="stuAnswerContent">(1)<p>甲</p></span><span class="marking_cuo">\ue901</span></dd><dd><span class="stuAnswerContent">(2)<p>乙</p></span><span class="marking_dui">\ue902</span></dd>',
+      '<dd class="rightAnswerContent">(1) 丙</dd><dd class="rightAnswerContent">(2) 乙</dd>')) +
+    block('简答题', 1, written('<dd class="stuAnswerContent"><p>作答内容</p></dd>', '<dd class="rightAnswerContent"><p>第一段</p><p>第二段</p></dd>')),
+    'https://mooc1.chaoxing.com/mooc-ans/mooc2/work/view');
+  const result = await state.context.extractQuestionsFromTab(1, 'chaoxing');
+  assert.equal(result.success, true, result.error);
+  const { questions, title, totalCount } = result.data;
+  assert.equal(title, '练习一');
+  assert.equal(totalCount, 22);
+  questions.forEach((q, i) => {
+    assert.equal(q.title, `第${i + 1}题的题干`);
+    assert.equal(q.type, i < 15 ? '单选题' : i < 19 ? '多选题' : i < 21 ? '填空题' : '简答题');
+  });
+  assert.equal(questions[0].answer, 'B. chá');
+  const html = parseHTML(await htmlExport(questions[0])).document;
+  assert.deepEqual(Array.from(html.querySelectorAll('.opt.correct .lbl'), el => el.textContent), ['B']);
+  assert.equal(questions[15].answer, 'B. 乙、C. 丙');
+  assert.equal(questions[15].myAnswer, 'A. 甲');
+  assert.equal(questions[15].analysis, null);
+  assert.equal(questions[19].myAnswer, '(1) 甲 (2) 乙');
+  assert.equal(questions[19].answer, '(1) 丙 (2) 乙');
+  assert.equal(questions[21].myAnswer, '作答内容');
+  assert.equal(questions[21].answer, '第一段 第二段');
+  for (const render of [wordXml, htmlExport]) {
+    assert.match(await render(questions[15]), /B\. 乙、C\. 丙/);
+    assert.doesNotMatch(await render(questions[19]), /[\ue901\ue902]/);
+  }
+});

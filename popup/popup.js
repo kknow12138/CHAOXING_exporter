@@ -1336,7 +1336,9 @@ function downloadQuizHTML(data) {
     const optsHTML = (q.options || []).length
       ? '<div class="opts">' +
         (q.options || []).map(o => {
-          const ok = String(q.answer || q.correctAnswer || '').toUpperCase().includes(String(o.label || '').toUpperCase());
+          const ok = q.correctLabels
+            ? q.correctLabels.includes(o.label)
+            : String(q.answer || q.correctAnswer || '').toUpperCase().includes(String(o.label || '').toUpperCase());
           return `<div class="opt${ok ? ' correct' : ''}">
             <span class="lbl">${escHtml(o.label)}</span>
             <span>${renderRichContent(o.html, o.text, o.images)}</span>
