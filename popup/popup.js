@@ -18,6 +18,10 @@ const platformConfigs = {
     name: '智慧树',
     hosts: ['zhihuishu.com'],
     pageHint: '请在智慧树的考试、作业或试卷页面使用此按钮'
+  },
+  icve: {
+    name: '智慧职教',
+    pageHint: '请在智慧职教学习空间打开已批改的作业详情，再导出'
   }
 };
 
@@ -921,7 +925,10 @@ function isSupportedPlatformPage(url, platform) {
   }
 
   try {
-    const { hostname } = new URL(url);
+    const { hostname, origin, pathname } = new URL(url);
+    if (platform === 'icve') {
+      return origin === 'https://zjy2.icve.com.cn' && /^\/study\/spocviewsJob\/?$/i.test(pathname);
+    }
     if (platform === 'yuketang' && isYuketangExamResultPage(url)) {
       return true;
     }

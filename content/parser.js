@@ -10,6 +10,7 @@ class QuestionExportParser {
       ...this.platformConfigs.yuketang.questionContainer,
       ...this.platformConfigs.ketangpai.questionContainer,
       ...this.platformConfigs.zhihuishu.questionContainer,
+      ...this.platformConfigs.icve.questionContainer,
       ...this.platformConfigs.generic.questionContainer
     ])];
     this.mergedOptionSelectors = [
@@ -472,6 +473,11 @@ class QuestionExportParser {
           'h2'
         ]
       },
+      icve: {
+        pageTitle: ['.viewExam .testName'],
+        questionContainer: ['.viewExam .subjectList > .subjectDet'],
+        options: ['.optionList label.el-radio', '.optionList label.el-checkbox']
+      },
       generic: {
         questionContainer: [
           '[data-question-id]',
@@ -530,6 +536,10 @@ class QuestionExportParser {
   detectPlatform() {
     const host = window.location.hostname;
 
+    if (window.location.origin === 'https://zjy2.icve.com.cn' && /^\/study\/spocviewsJob\/?$/i.test(window.location.pathname)) {
+      return 'icve';
+    }
+
     if (host.includes('chaoxing.com')) {
       return 'chaoxing';
     }
@@ -550,6 +560,15 @@ class QuestionExportParser {
   }
 
   findQuestions() {
+    if (this.platform === 'icve') {
+      const questions = Array.from(document.querySelectorAll(this.selectors.questionContainer[0]));
+      const total = document.querySelectorAll('.viewExam .previewtab .taglist .tags a').length;
+      if (total && questions.length !== total) {
+        throw new Error('智慧职教答题卡共 ' + total + ' 题，当前读取到 ' + questions.length + ' 题，请等待作业加载完成后重试');
+      }
+      return questions;
+    }
+
     if (this.isYuketangExamResult) {
       return Array.from(document.querySelectorAll('.exam-main--content .subject-item > .result_item'));
     }
@@ -861,6 +880,10 @@ class QuestionExportParser {
   }
 
   parseQuestion(questionElement, index) {
+    if (this.platform === 'icve') {
+      return this.parseIcveQuestion(questionElement, index);
+    }
+
     if (this.isYuketangExamResult) {
       return this.parseYuketangExamResultQuestion(questionElement, index);
     }
@@ -899,6 +922,64 @@ class QuestionExportParser {
 
     question.type = this.inferQuestionType(question, questionElement);
     return question;
+  }
+
+  parseIcveQuestion(element, index) {
+    const header = this.extractReadableText(element.querySelector('.seeTitle .xvhao'));
+    const number = Number(header.match(/^\d+/)?.[0]) || index + 1;
+    const type = header.match(/【([^】]+)】/)?.[1].trim();
+    const stem = element.querySelector('.seeTitle .htmlP');
+    const title = this.extractReadableText(stem);
+    const titleImages = this.extractImagesFromNode(stem);
+    if (!title && !titleImages.length) {
+      const error = new Error('第' + number + '题未能读取题干，请确认题目完整显示后重试导出');
+      error.code = 'QUESTION_STEM_MISSING';
+      throw error;
+    }
+
+    // 乱序作业中控件的 value 与页面显示的选项字母可能不同。
+    const rows = element.querySelectorAll(this.selectors.options.join(','));
+    const options = Array.from(rows, (row, i) => {
+      const content = row.querySelector('.htmlP');
+      const label = this.extractReadableText(content?.previousElementSibling).match(/^([A-Z])[.．、]?$/i)?.[1];
+      const text = this.extractReadableText(content);
+      const images = this.extractImagesFromNode(content);
+      if (!text && !images.length) {
+        throw new Error('第' + number + '题的选项内容不完整，请等待加载完成后重试');
+      }
+      return {
+        label: label?.toUpperCase() || String.fromCharCode(65 + i),
+        text, images,
+        isChecked: row.matches('.is-checked, [aria-checked="true"]') || Boolean(row.querySelector('input:checked, .is-checked'))
+      };
+    });
+    if ((/选择题|单选|多选|判断/.test(type) || element.querySelector('.optionList')) && options.length < 2) {
+      throw new Error('第' + number + '题未能读取完整选项，请确认作业已加载完成后重试');
+    }
+
+    const visibleField = (selector) => {
+      const field = element.querySelector(selector);
+      if (!field || field.closest('[hidden]') || field.getClientRects?.().length === 0 ||
+          getComputedStyle(field).visibility === 'hidden') return null;
+      return field;
+    };
+    const answerNode = visibleField('.answerDet .answer');
+    const analysisNode = visibleField('.answerDet .analysis');
+    const correctAnswer = this.extractReadableText(answerNode) || null;
+    const labels = (correctAnswer || '').toUpperCase().replace(/[\s、,，;；]+/g, '');
+    const analysis = this.extractReadableText(analysisNode).replace(/^(?:答案)?解析\s*[:：]\s*/, '');
+    const score = this.extractReadableText(element.querySelector('.titleBox .seeTitle + div')).match(/^(\d+(?:\.\d+)?)\s*分$/);
+    return {
+      number, type: type || this.inferQuestionType({ title, options }, element),
+      title, titleImages, options,
+      myAnswer: options.filter(option => option.isChecked).map(option => option.label).join('、') || null,
+      correctAnswer,
+      correctLabels: /^[A-Z]+$/.test(labels) ? options.map(option => option.label).filter(label => labels.includes(label)) : [],
+      answerImages: this.extractImagesFromNode(answerNode),
+      analysis: analysis && analysis !== '暂无解析' ? analysis : null,
+      analysisImages: this.extractImagesFromNode(analysisNode),
+      score: score ? Number(score[1]) : null
+    };
   }
 
   parseYuketangExamResultQuestion(element, index) {
@@ -2908,6 +2989,10 @@ class QuestionExportParser {
   }
 
   getNoQuestionMessage() {
+    if (this.platform === 'icve') {
+      return '未找到智慧职教题目，请打开已批改的作业详情，等待题目加载完成后重试。';
+    }
+
     if (this.platform === 'yuketang' && document.querySelector('.btn-quiz')) {
       return '当前是长江雨课堂的考试总览页，不是试卷详情页。请先点击“查看试卷”进入题目页，再使用扩展导出。';
     }

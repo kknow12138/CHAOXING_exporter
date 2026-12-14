@@ -809,3 +809,105 @@ test('Chaoxing work/view keeps marked answers separate from accessibility text a
     assert.doesNotMatch(await render(questions[19]), /[\ue901\ue902]/);
   }
 });
+
+const icveUrl = 'https://zjy2.icve.com.cn/study/spocviewsJob?optionDisorder=1&titleDisorder=1';
+
+function icvePage({ answer = 'B', analysis = '暂无解析', count = 1, stem = '请选择正确选项', type = '单选题' } = {}) {
+  const control = type === '多选题' ? 'checkbox' : 'radio';
+  const options = ['甲', '乙', '丙'].map((text, i) => `
+    <div class="el-${control}-group text">
+      <label class="el-${control} is-disabled${i === 0 ? ' is-checked' : ''}">
+        <span class="el-${control}__input"><input disabled type="${control}" value="${'BCA'[i]}"></span>
+        <span class="el-${control}__label"><div><span>${'ABC'[i]}.</span><span class="htmlP ql-editor">${text}</span></div></span>
+      </label>
+    </div>`).join('');
+  return `<div class="viewExam"><div class="testNameBox"><span class="testName">第六次作业</span></div>
+    <div class="subjectList"><div class="subjectDet"><div>
+      <div class="titleBox"><div class="seeTitle titleTwo"><span class="xvhao">1.【${type} 】（10分）</span><br>
+        <span class="htmlP ql-editor">${stem}</span></div><div><span>0.00</span> 分</div></div>
+      <div class="optionList">${options}</div>
+      <div class="answerDet"><div>正确答案：<span class="answer">${answer}</span>
+        <div class="analysis">解析：<span>${analysis}</span></div></div></div>
+    </div></div><div class="toTop"><a>返回</a></div></div>
+    <div class="previewtab"><div class="taglist">${'<div class="tags"><a>1</a></div>'.repeat(count)}</div></div></div>`;
+}
+
+test('ICVE uses the displayed option order, keeps grading separate and exports both formats on demand', async () => {
+  const state = loadPopup({ url: icveUrl });
+  const { context, document, messages, blobs } = state;
+  assert.ok(document.querySelector('button[data-platform="icve"]'));
+  document.body.insertAdjacentHTML('beforeend', icvePage());
+  let listener;
+  context.chrome.runtime.onMessage = { addListener: fn => { listener = fn; } };
+  context.chrome.tabs.sendMessage = async (_, message) => {
+    if (!listener) throw new Error('Receiving end does not exist');
+    return new Promise(resolve => listener(message, {}, resolve));
+  };
+  context.chrome.scripting.executeScript = async ({ target, files }) => {
+    assert.equal(target.allFrames, false);
+    for (const file of files.filter(f => f.startsWith('content/'))) {
+      vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
+    }
+  };
+  await context.handlePlatformExtract('icve');
+  assert.equal(messages.length, 1, document.querySelector('#status').textContent);
+  const data = messages[0].data;
+  assert.equal(data.title, '第六次作业');
+  assert.equal(data.platform, 'icve');
+  assert.equal(data.totalCount, 1);
+  const [q] = data.questions;
+  assert.equal(q.number, 1);
+  assert.equal(q.type, '单选题');
+  assert.equal(q.title, '请选择正确选项');
+  assert.deepEqual(Array.from(q.options, o => o.label + o.text), ['A甲', 'B乙', 'C丙']);
+  assert.equal(q.myAnswer, 'A');
+  assert.equal(q.correctAnswer, 'B');
+  assert.equal(q.analysis, null);
+  assert.equal(q.score, 0);
+  const xml = await wordXml(q);
+  assert.match(xml, /我的答案: .*?>A<.*?答案: .*?>B</s);
+  assert.doesNotMatch(xml, /暂无解析|0\.00/);
+  context.getSelectedExportFormat = () => 'html';
+  await context.handlePlatformExtract('icve');
+  const html = parseHTML(await blobs[0].text()).document;
+  assert.equal(html.querySelector('.opt.correct .lbl').textContent, 'B');
+  assert.equal(html.querySelector('.mine').textContent, '我的答案：A');
+  assert.equal(html.querySelector('.ans').textContent, '正确答案：B');
+  assert.equal(html.querySelector('.analysis'), null);
+});
+
+test('ICVE keeps images with their sections, handles multiple labels and omits hidden grading', () => {
+  const state = loadParser(icvePage({
+    type: '多选题', stem: '<img src="/stem.png">', answer: 'A，C', analysis: '示意图<img src="/analysis.png">'
+  }).replace('>丙<', '><img src="/opt.png"><').replace('value="A"', 'value="A" checked'), icveUrl);
+  const [row] = state.parser.findQuestions();
+  const q = state.parser.parseQuestion(row, 0);
+  assert.equal(q.myAnswer, 'A、C');
+  assert.deepEqual([...q.correctLabels], ['A', 'C']);
+  assert.equal(q.titleImages.length, 1);
+  assert.match(q.titleImages[0].src, /stem\.png$/);
+  assert.match(q.options[2].images[0].src, /opt\.png$/);
+  assert.match(q.analysisImages[0].src, /analysis\.png$/);
+  assert.match(q.analysis, /^示意图/);
+  row.querySelector('.answerDet').setAttribute('hidden', '');
+  const ungraded = state.parser.parseQuestion(row, 0);
+  assert.equal(ungraded.correctAnswer, null);
+  assert.equal(ungraded.myAnswer, 'A、C');
+  assert.equal(ungraded.correctLabels.length + ungraded.analysisImages.length, 0);
+  assert.equal(ungraded.analysis, null);
+});
+
+test('ICVE rejects unrelated pages, incomplete answer cards, missing stems and empty options', () => {
+  const state = loadParser(icvePage({ count: 2 }), icveUrl);
+  for (const url of ['https://zjy2.icve.com.cn/study/', 'https://zjy2.icve.com.cn.example.org/study/spocviewsJob', 'http://zjy2.icve.com.cn/study/spocviewsJob']) {
+    assert.equal(state.context.isSupportedPlatformPage(url, 'icve'), false);
+  }
+  assert.throws(() => state.parser.findQuestions(), /答题卡共 2 题/);
+  state.document.body.innerHTML = icvePage({ stem: '' });
+  assert.throws(() => state.parser.parseQuestion(state.parser.findQuestions()[0], 0), /第1题未能读取题干/);
+  state.document.body.innerHTML = icvePage().replace('>甲<', '><');
+  assert.throws(() => state.parser.parseQuestion(state.parser.findQuestions()[0], 0), /第1题的选项内容不完整/);
+  state.document.body.innerHTML = '<input type="radio">';
+  assert.equal(state.parser.findQuestions().length, 0);
+  assert.match(state.parser.getNoQuestionMessage(), /智慧职教/);
+});
