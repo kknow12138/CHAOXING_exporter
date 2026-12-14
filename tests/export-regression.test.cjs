@@ -257,6 +257,106 @@ test('AI workspace exports submitted subjective work with its collapsed analysis
   assert.doesNotMatch(html.querySelector('.analysis').textContent, /展开|收起/);
 });
 
+function reviewedExercise({ missing = false, stalled = false, wrongFrame = false } = {}) {
+  const types = ['单选题', '多选题', '判断题'];
+  const state = lmsState(types.map((type, i) => ({
+    content: { TypeText: type, Body: '原题' + (i + 1), Options: i === 2
+      ? [{ key: 'true', value: '正确' }, { key: 'false', value: '错误' }]
+      : [{ key: 'A', value: '甲' }, { key: 'B', value: '乙' }, { key: 'C', value: '丙' }] },
+    user: { my_answer: '旧作答', answer: '旧答案' }
+  })));
+  const { document, window, context } = state;
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', {
+    configurable: true, get() { return this.parentElement; }
+  });
+  window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 420, height: 100 });
+  document.body.insertAdjacentHTML('beforeend', '<nav id="card-nav"></nav><main id="card-body"></main>');
+  const main = document.querySelector('#card-body');
+  const show = (number) => {
+    document.querySelector('#card-nav').innerHTML = (missing ? [1, 2] : [1, 2, 3]).map(n =>
+      `<div data-order="${n}" class="subject-item J_order ${number === n ? 'active' : ''}">${n}<i>标记</i></div>`).join('');
+    document.querySelectorAll('.J_order').forEach(btn => btn.addEventListener('click', () => {
+      if (!stalled || btn.dataset.order !== '3') show(Number(btn.dataset.order));
+    }));
+    const values = number === 3 ? ['true', 'false'] : ['A', 'B', 'C'];
+    const checked = [['A'], ['B', 'C'], ['true']][number - 1];
+    main.innerHTML = `<div class="subject-item">
+      <div class="item-type">${number}.${types[number - 1]} (1分)</div>
+      <div class="item-body"><div class="problem-body">字体编码</div>
+        ${values.map(value => `<label class="el-${number === 2 ? 'checkbox' : 'radio'} ${checked.includes(value) ? 'is-checked' : ''}">
+          <input disabled value="${value}"></label>`).join('')}
+      </div>
+      <div class="problem-remark"><div class="problem-grade">本题得分：0 不懂</div>
+        <div>正确答案： ${['A', 'AC (少选不得分)', '错误'][number - 1]}</div>
+        ${number === 3 ? '' : '<div class="problem-remark--more">查看解析</div>'}
+      </div></div>`;
+    const more = main.querySelector('.problem-remark--more');
+    more?.addEventListener('click', () => {
+      more.textContent = '收起解析';
+      more.insertAdjacentHTML('afterend', `<div class="problem-remark--content">${number === 1
+        ? '第一题解释' : `<img src="${png}" alt="公式">`}</div>`);
+    });
+  };
+  show(2);
+  const run = context.chrome.scripting.executeScript;
+  context.chrome.scripting.executeScript = async (options) => {
+    if (!options.target.allFrames) return run(options);
+    const original = context.location;
+    context.location = new URL('/v2/web/iframe-exercise/12/' + (wrongFrame ? '56' : '34'), original);
+    try { return await run(options); } finally { context.location = original; }
+  };
+  return state;
+}
+
+test('reviewed paged choices restore navigation and export selected, correct and lazy review fields', async () => {
+  const { context, document, messages } = reviewedExercise();
+  await context.handlePlatformExtract('yuketang');
+  const questions = messages[0].data.questions;
+  assert.equal(document.querySelector('.J_order.active').dataset.order, '2');
+  assert.equal(document.querySelector('.problem-remark--more').textContent, '查看解析');
+  assert.deepEqual(Array.from(questions, q => [q.title, q.myAnswer, q.correctAnswer, q.analysis]), [
+    ['原题1', 'A', 'A', '第一题解释'], ['原题2', 'B、C', 'A、C', ''], ['原题3', '正确', '错误', '']
+  ]);
+  const xml = await wordXml(questions[0]);
+  assert.match(xml, /我的答案: .*?>A<.*?答案: .*?>A<.*?第一题解释/s);
+  assert.match(await wordXml(questions[1]), /解析:.*?公式/s);
+  const html = parseHTML(await htmlExport(questions[2])).document;
+  assert.equal(html.querySelector('.mine').textContent, '我的答案：正确');
+  assert.equal(html.querySelector('.ans').textContent, '正确答案：错误');
+  assert.equal(html.querySelector('.opt.correct .lbl').textContent, 'B');
+  assert.equal(html.querySelector('.analysis'), null);
+});
+
+test('paged review stops on missing or stalled questions and ignores other exercise frames', async () => {
+  for (const scenario of [{ missing: true }, { stalled: true }, { wrongFrame: true }]) {
+    const { context, document } = reviewedExercise(scenario);
+    const result = await context.extractYuketangLmsGraphExercise(1, context.location.href);
+    if (scenario.wrongFrame) {
+      assert.equal(result.data.questions[0].myAnswer, '旧作答');
+    } else {
+      assert.equal(result.success, false);
+      assert.match(result.error, /答题卡|第 3 题/);
+    }
+    assert.equal(document.querySelector('.J_order.active').dataset.order, '2');
+  }
+});
+
+test('public Rain Classroom image requests omit credentials without changing other hosts', async () => {
+  const credentials = [];
+  const generator = loadGenerator({ fetch: async (_, options) => {
+    credentials.push(options.credentials);
+    return { ok: false };
+  } });
+  await generator.fetchImageData('https://rain-oplat.xuetangx.com/ue_i/formula.gif');
+  await generator.fetchImageData('https://example.invalid/diagram.png');
+  assert.deepEqual(credentials, ['omit', 'include']);
+});
+
+test('Rain Classroom glyph table distinguishes 术 from 大 and 予 from 了', () => {
+  const table = require('../lib/yuketang-glyph-hash-map.json');
+  assert.equal(String.fromCodePoint(...[607584607, 702510338, 69034083, 3168245733].map(k => table[k])), '术大予了');
+});
+
 test('AI workspace decryption preserves nested images and does not decode twice', async () => {
   const state = lmsState([{ content: { Body: '<span class="xuetangx-com-encrypted-font">甲<span class="xuetangx-com-encrypted-font">甲</span><img src="/inside.png"></span>' } }], '/current.ttf');
   state.window.fontDecryptor._buildDynamicMapping = async () => new Map([['甲', '乙'], ['乙', '丙']]);

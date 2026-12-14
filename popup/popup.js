@@ -54,6 +54,7 @@ async function handlePlatformExtract(platform) {
 
     // 雨课堂 AI 学习空间作业页：从当前“作业”节点走 API 提取，避免误抓知识点目录
     if (platform === 'yuketang' && isYuketangLmsGraphExercisePage(tab.url)) {
+      statusDiv.textContent = '正在读取作业和逐题解析，请保持此窗口打开，暂勿手动切题…';
       const response = await extractYuketangLmsGraphExercise(tab.id, tab.url);
       if (!response.success) throw new Error(response.error);
 
@@ -307,7 +308,7 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
         const waitOnce = (ms = 1000) => new Promise((resolve) => setTimeout(resolve, ms));
 
         const isYuketangHost = location.hostname.includes('yuketang.cn');
-        const orderButtons = Array.from(document.querySelectorAll([
+        const getOrderButtons = () => Array.from(document.querySelectorAll([
           '.subject-item.J_order[data-order]',
           '.subject-item[data-order]',
           '[data-order].J_order',
@@ -315,15 +316,17 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
         ].join(', '))).filter((button) => {
           return button instanceof HTMLElement && button.offsetParent !== null;
         });
+        const orderButtons = getOrderButtons();
         const isIframeExercise = /\/v2\/web\/iframe-exercise\//.test(location.href);
 
         if (!isYuketangHost || (!isIframeExercise && orderButtons.length === 0)) {
           return { success: false, error: 'not yuketang ai exercise frame' };
         }
 
-        if (readHomeworkSections && (!isIframeExercise ||
-            !document.querySelector('.subject-item > .item-body .subjective-remark'))) {
-          return null;
+        if (readHomeworkSections) {
+          if (!isIframeExercise || location.pathname.replace(/\/$/, '') !== readHomeworkSections.path) return null;
+          const reviewed = document.querySelector('.subject-item > .item-body .subjective-remark, .subject-item .problem-remark');
+          if (!reviewed) return null;
         }
 
         for (let attempt = 0; window.fontDecryptor && !window.fontDecryptor.isReady() && attempt < 150; attempt += 1) {
@@ -742,6 +745,51 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
           return options.length > 0 ? '单选题' : '未知题型';
         };
 
+        const homeworkNumber = (panel) =>
+          Number(panel?.querySelector('.item-type')?.textContent.match(/^\s*(\d+)\s*[.．、]/)?.[1]);
+
+        const readChoiceReview = (panel, remark, fields) => {
+          const labels = Array.from(panel.querySelectorAll('.item-body label.el-radio, .item-body label.el-checkbox'));
+          if (!labels.length) return;
+          const judgment = panel.querySelector('.item-type').textContent.includes('判断题');
+          const displayValue = (value) => {
+            if (judgment && /^(true|1|正确|对)$/i.test(value)) return '正确';
+            if (judgment && /^(false|0|错误|错)$/i.test(value)) return '错误';
+            return value;
+          };
+          const selected = labels.filter((label) =>
+            label.matches('.is-checked, [aria-checked="true"]') || label.querySelector('input')?.checked
+          ).map((label) => displayValue(cleanText(label.querySelector('input')?.value ||
+            label.querySelector('.radioInput, .checkboxInput')?.textContent))).filter(Boolean);
+          if (selected.length) {
+            fields.myAnswer = selected.join('、');
+            fields.myAnswerHtml = '';
+            fields.myAnswerImages = [];
+            fields.showMyAnswer = true;
+          }
+          const answerLine = Array.from(remark.children).map((child) => cleanText(child.textContent))
+            .find((text) => /^正确答案\s*[:：]/.test(text));
+          const value = answerLine?.replace(/^正确答案\s*[:：]\s*/, '').split(/[(（]/)[0].trim();
+          if (!value) return;
+          const answer = judgment ? displayValue(value) : value.replace(/[、,，\s]/g, '').split('').join('、');
+          if (judgment ? !/^(正确|错误)$/.test(answer) : !/^[A-Z](、[A-Z])*$/.test(answer)) return;
+          Object.assign(fields, { answer, correctAnswer: answer, answerHtml: '', answerImages: [] });
+        };
+
+        const expandReview = async (panel, order) => {
+          const toggle = panel.querySelector('.problem-remark--more');
+          if (!toggle || !isVisible(toggle) || cleanText(toggle.textContent) !== '查看解析') return;
+          toggle.click();
+          for (let attempt = 0; attempt < 60; attempt++) {
+            await waitOnce(50);
+            const current = findQuestionPanel();
+            if (homeworkNumber(current) !== order) break;
+            const content = current.querySelector('.problem-remark--content');
+            if (content && (cleanText(content.textContent) || content.querySelector('img'))) return;
+          }
+          throw new Error(`第 ${order} 题解析未加载完成，请刷新作业后重试`);
+        };
+
         const parseCurrentQuestion = (fallbackNumber) => {
           const panel = findQuestionPanel();
           if (!panel) {
@@ -749,10 +797,12 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
           }
 
           if (readHomeworkSections) {
-            const number = Number(panel.querySelector('.item-type')?.textContent.match(/^\s*(\d+)\s*[.．、]/)?.[1]);
+            const number = homeworkNumber(panel);
             if (number !== fallbackNumber) return null;
 
             const fields = { number };
+            const remark = panel.querySelector('.problem-remark');
+            if (remark) readChoiceReview(panel, remark, fields);
             const mine = panel.querySelector('.my-answer-content');
             if (mine) {
               fields.myAnswer = readVisibleText(mine);
@@ -760,9 +810,10 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
               fields.myAnswerImages = extractImages(mine);
             }
             const explanation = panel.querySelector('.problem-explain__analysis');
-            const analysis = explanation?.querySelector('.problem-explain__analysis-content');
+            const analysis = explanation?.querySelector('.problem-explain__analysis-content') ||
+              remark?.querySelector('.problem-remark--content');
             const toggle = explanation?.querySelector('.problem-explain__toggle');
-            if (analysis && (isVisible(analysis) || isVisible(toggle))) {
+            if (analysis && (isVisible(analysis) || isVisible(toggle) || isVisible(remark?.querySelector('.problem-remark--more')))) {
               fields.analysis = readVisibleText(analysis);
               fields.analysisHtml = sanitizeRichHtml(analysis);
               fields.analysisImages = extractImages(analysis);
@@ -817,6 +868,10 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
             seenOrders.add(order);
             return true;
           });
+        if (readHomeworkSections && (sortedButtons.length !== readHomeworkSections.count ||
+            sortedButtons.some(({ order }, index) => order !== index + 1))) {
+          return { success: false, recognized: true, error: '答题卡题号与作业题数不一致，请等待作业完整加载后重试' };
+        }
         const questions = [];
         const panelSnapshot = () => {
           const panel = findQuestionPanel();
@@ -826,13 +881,20 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
         const waitForQuestion = async (order, previousSnapshot, alreadySelected) => {
           let lastSnapshot = '';
           let stableCount = 0;
-          for (let attempt = 0; attempt < 60; attempt += 1) {
-            await waitOnce(250);
+          const interval = readHomeworkSections ? 60 : 250;
+          for (let attempt = 0; attempt < 15000 / interval; attempt += 1) {
+            await waitOnce(interval);
             const snapshot = panelSnapshot();
             const loading = visibleElements('[aria-busy="true"], .el-loading-mask, .loading-mask').length > 0;
             if (!loading && snapshot && (alreadySelected || snapshot !== previousSnapshot)) {
               stableCount = snapshot === lastSnapshot ? stableCount + 1 : 1;
               if (stableCount >= 3) {
+                if (readHomeworkSections) {
+                  const panel = findQuestionPanel();
+                  if (homeworkNumber(panel) !== order ||
+                      !panel.querySelector('.subjective-remark, .problem-remark, .my-answer-content')) continue;
+                  await expandReview(panel, order);
+                }
                 const question = parseCurrentQuestion(order);
                 if (question) return question;
               }
@@ -845,7 +907,10 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
         };
 
         const selectedButton = '.active, .selected, .current, .on, [aria-current="true"], [aria-selected="true"]';
-        const initialButton = sortedButtons.find(({ button }) => button.matches(selectedButton))?.button;
+        const initial = sortedButtons.find(({ button }) => button.matches(selectedButton));
+        const initiallyOpen = readHomeworkSections && Boolean(findQuestionPanel()?.querySelector('.problem-remark--content'));
+        const currentButton = ({ button, order }) => button.isConnected ? button :
+          getOrderButtons().find((item) => Number(item.dataset.order) === order);
         try {
           if (sortedButtons.length === 0) {
             const question = parseCurrentQuestion(1);
@@ -853,7 +918,10 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
               questions.push(question);
             }
           } else {
-            for (const { button, order } of sortedButtons) {
+            for (const item of sortedButtons) {
+              const { order } = item;
+              const button = currentButton(item);
+              if (!button) throw new Error(`找不到第 ${order} 题，请刷新作业后重试`);
               const previousSnapshot = panelSnapshot();
               const alreadySelected = button.matches(selectedButton);
               if (!alreadySelected) button.click();
@@ -865,8 +933,18 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
             }
           }
         } finally {
-          if (readHomeworkSections && initialButton && !initialButton.matches(selectedButton)) {
-            initialButton.click();
+          if (readHomeworkSections && initial) {
+            const button = currentButton(initial);
+            if (button && !button.matches(selectedButton)) {
+              button.click();
+              for (let i = 0; i < 50 && homeworkNumber(findQuestionPanel()) !== initial.order; i++) await waitOnce(50);
+            }
+            const panel = findQuestionPanel();
+            if (homeworkNumber(panel) === initial.order) {
+              const toggle = panel.querySelector('.problem-remark--more');
+              const action = initiallyOpen ? '查看解析' : '收起解析';
+              if (toggle && cleanText(toggle.textContent) === action) toggle.click();
+            }
           }
         }
 
@@ -1234,8 +1312,11 @@ async function extractYuketangLmsGraphExercise(tabId, url) {
   const response = result?.result ?? { success: false, error: '作业抓取脚本注入失败' };
   if (!response.success) return response;
 
-  // 学习空间主观题的作答与解析使用页面显示的内容，题干等字段沿用作业接口。
-  const sections = await runYuketangAiExerciseExtractorInAllFrames(tabId, true);
+  // 保留作业接口的题干和选项，仅从当前作业的复习题卡补充作答和解析。
+  const sections = await runYuketangAiExerciseExtractorInAllFrames(tabId, {
+    path: `/v2/web/iframe-exercise/${classroomId}/${exerciseId}`,
+    count: response.data.totalCount
+  });
   const failure = sections.find(({ result }) => result?.recognized && !result.success);
   if (failure) return failure.result;
 
@@ -1247,7 +1328,17 @@ async function extractYuketangLmsGraphExercise(tabId, url) {
   if (byNumber.size !== questions.length || questions.some(({ number }) => !byNumber.has(number))) {
     return { success: false, error: '页面题号与作业题目不一致，请刷新作业页面后重试导出' };
   }
-  response.data.questions = questions.map((question) => ({ ...question, ...byNumber.get(question.number) }));
+  response.data.questions = questions.map((question) => {
+    const merged = { ...question, ...byNumber.get(question.number) };
+    if (merged.type === '判断题' && /^(正确|错误)$/.test(merged.answer)) {
+      merged.options = merged.options.map((option) => {
+        if (!/^(true|false)$/i.test(option.label)) return option;
+        return { ...option, label: option.label.toLowerCase() === 'true' ? 'A' : 'B' };
+      });
+      merged.correctLabels = merged.options.filter((option) => option.text === merged.answer).map((option) => option.label);
+    }
+    return merged;
+  });
   return response;
 }
 

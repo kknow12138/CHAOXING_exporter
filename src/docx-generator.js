@@ -82,10 +82,10 @@ export default class DocxGenerator {
       paragraphs.push(...await this.generateImageParagraphs(opt.images, { indent: { left: 800 } }));
     }
 
-    // 我的答案（如果有且与 answer 不同）
+    // 分页复习题保留每题作答，方便逐题核对。
     const myAns = textValue(q.myAnswer);
     const stdAns = textValue(hasValue(q.correctAnswer) ? q.correctAnswer : q.answer);
-    if (myAns && myAns !== stdAns) {
+    if (myAns && (q.showMyAnswer || myAns !== stdAns)) {
       paragraphs.push(
         new Paragraph({
           children: [
@@ -126,6 +126,9 @@ export default class DocxGenerator {
           indent: { left: 400 }
         })
       );
+    }
+    if (q.showMyAnswer && !hasValue(q.analysis) && q.analysisImages?.length) {
+      paragraphs.push(new Paragraph({ text: '   解析:', indent: { left: 400 } }));
     }
     paragraphs.push(...await this.generateImageParagraphs(q.analysisImages, { indent: { left: 400 } }));
 
@@ -327,7 +330,9 @@ export default class DocxGenerator {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetch(src, { credentials: 'include', signal: controller.signal });
+      // 雨课堂公开图片使用跨域通配符，浏览器会拒绝携带凭据的响应。
+      const credentials = /^https:\/\/rain-oplat\.xuetangx\.com\//i.test(src) ? 'omit' : 'include';
+      const response = await fetch(src, { credentials, signal: controller.signal });
       if (!response.ok) {
         return null;
       }
