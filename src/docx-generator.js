@@ -3,11 +3,18 @@ import { Document, Paragraph, TextRun, AlignmentType, HeadingLevel, Packer, Bord
 const FILL_IN_TYPES = new Set(['填空题', '简答题', '名词解释', '论述题', '主观题', '问答题']);
 const MAX_IMAGE_WIDTH = 520;
 const MAX_IMAGE_HEIGHT = 360;
+const DEFAULT_DOCX_FONT = {
+  ascii: 'Times New Roman',
+  hAnsi: 'Times New Roman',
+  cs: 'Times New Roman',
+  eastAsia: '方正仿宋_GB2312'
+};
 const hasValue = (value) => value !== undefined && value !== null && value !== '';
 const textValue = (value) => Array.isArray(value) ? value.map(textValue).join('、') : String(value ?? '');
+const styledRun = (options) => new TextRun({ font: DEFAULT_DOCX_FONT, ...options });
 const multilineRuns = (value, style = {}) => {
   const lines = textValue(value).split(/\r?\n/);
-  return lines.map((line, index) => new TextRun({
+  return lines.map((line, index) => styledRun({
     ...style,
     text: line,
     ...(index > 0 ? { break: 1 } : {})
@@ -25,11 +32,25 @@ export default class DocxGenerator {
     await this.prefetchImages(questions);
 
     const doc = new Document({
+      styles: {
+        default: {
+          document: {
+            run: {
+              font: DEFAULT_DOCX_FONT
+            }
+          },
+          heading1: {
+            run: {
+              font: DEFAULT_DOCX_FONT
+            }
+          }
+        }
+      },
       sections: [{
         properties: {},
         children: [
           new Paragraph({
-            text: textValue(title) || '题目',
+            children: [styledRun({ text: textValue(title) || '题目', bold: true })],
             heading: HeadingLevel.HEADING_1,
             alignment: AlignmentType.CENTER,
             spacing: { after: 400 }
@@ -111,8 +132,8 @@ export default class DocxGenerator {
     paragraphs.push(
       new Paragraph({
         children: [
-          new TextRun({ text: `${q.number}. `, bold: true }),
-          new TextRun({ text: `[${q.type}]  ` }),
+          styledRun({ text: `${q.number}. `, bold: true }),
+          styledRun({ text: `[${q.type}]  ` }),
           ...multilineRuns(q.title)
         ],
         spacing: { before: 200, after: 100 }
@@ -139,7 +160,7 @@ export default class DocxGenerator {
       paragraphs.push(
         new Paragraph({
           children: [
-            new TextRun({ text: '   我的答案: ', italics: true, color: '444444' }),
+            styledRun({ text: '   我的答案: ', italics: true, color: '444444' }),
             ...multilineRuns(myAns, { italics: true, color: '444444' })
           ],
           spacing: { after: 30 },
@@ -154,7 +175,7 @@ export default class DocxGenerator {
       paragraphs.push(
         new Paragraph({
           children: [
-            new TextRun({ text: '   答案: ', italics: true }),
+            styledRun({ text: '   答案: ', italics: true }),
             ...multilineRuns(stdAns, { italics: true, color: '0070C0' })
           ],
           spacing: { after: 50 },
@@ -169,7 +190,7 @@ export default class DocxGenerator {
       paragraphs.push(
         new Paragraph({
           children: [
-            new TextRun({ text: '   解析: ', italics: true }),
+            styledRun({ text: '   解析: ', italics: true }),
             ...multilineRuns(q.analysis, { italics: true, color: '888888' })
           ],
           spacing: { after: 100 },
@@ -178,7 +199,7 @@ export default class DocxGenerator {
       );
     }
     if (q.showMyAnswer && !hasValue(q.analysis) && q.analysisImages?.length) {
-      paragraphs.push(new Paragraph({ text: '   解析:', indent: { left: 400 } }));
+      paragraphs.push(new Paragraph({ children: [styledRun({ text: '   解析:' })], indent: { left: 400 } }));
     }
     paragraphs.push(...await this.generateImageParagraphs(q.analysisImages, { indent: { left: 400 } }));
 
@@ -194,7 +215,7 @@ export default class DocxGenerator {
     paragraphs.push(
       new Paragraph({
         children: [
-          new TextRun({
+          styledRun({
             text: `【第${q.number}题】（${q.type || '主观题'}${scoreNote}）`,
             bold: true,
             size: 24
@@ -236,7 +257,7 @@ export default class DocxGenerator {
         paragraphs.push(
           new Paragraph({
             children: [
-              new TextRun({
+              styledRun({
                 text: `${group.number || ''} 选项`,
                 bold: true,
                 color: '333333'
@@ -306,7 +327,7 @@ export default class DocxGenerator {
 
   _sectionHeader(text) {
     return new Paragraph({
-      children: [new TextRun({ text, bold: true, color: '2E74B5' })],
+      children: [styledRun({ text, bold: true, color: '2E74B5' })],
       spacing: { before: 160, after: 80 }
     });
   }
@@ -333,7 +354,7 @@ export default class DocxGenerator {
         paragraphs.push(
           new Paragraph({
             children: [
-              new TextRun({ text: `   [图片加载失败] ${image.src}`, color: '888888', italics: true })
+              styledRun({ text: `   [图片加载失败] ${image.src}`, color: '888888', italics: true })
             ],
             spacing: { after: 50 },
             ...paragraphOptions

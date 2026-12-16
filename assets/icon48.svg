@@ -1,15 +1,60 @@
-<svg width="48" height="48" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="题目导出助手">
+<svg width="48" height="48" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="题目导出助手">
   <defs>
-    <linearGradient id="bg" x1="18" y1="14" x2="110" y2="116" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#21D4C5"/>
-      <stop offset="1" stop-color="#1976D2"/>
+    <linearGradient id="bgGrad" x1="10" y1="8" x2="118" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="52%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#2563EB"/>
     </linearGradient>
+    <radialGradient id="topGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(30 20) rotate(45) scale(92)">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rimGrad" x1="64" y1="6" x2="64" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="pageGrad" x1="32" y1="24" x2="88" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EDF4FF"/>
+    </linearGradient>
+    <linearGradient id="foldGrad" x1="68" y1="24" x2="90" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DBEAFE"/>
+      <stop offset="100%" stop-color="#BFDBFE"/>
+    </linearGradient>
+    <linearGradient id="badgeGrad" x1="75" y1="70" x2="107" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <filter id="cardShadow" x="20" y="18" width="84" height="96" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#020617" flood-opacity="0.34"/>
+    </filter>
+    <filter id="badgeShadow" x="65" y="64" width="52" height="52" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="4" stdDeviation="4.5" flood-color="#0B1938" flood-opacity="0.42"/>
+    </filter>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#bg)"/>
-  <path d="M44 26h30l24 24v52H44V26z" fill="#FFFFFF"/>
-  <path d="M74 26v24h24" fill="#DDEEFF"/>
-  <path d="M55 64h32M55 77h24" stroke="#1976D2" stroke-width="7" stroke-linecap="round"/>
-  <circle cx="43" cy="89" r="18" fill="#19C7A2"/>
-  <path d="M34 89l7 7 13-16" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M81 86h24M96 77l9 9-9 9" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Refined squircle container -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bgGrad)"/>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#topGlow)"/>
+  <rect x="6.75" y="6.75" width="114.5" height="114.5" rx="27.25" stroke="url(#rimGrad)" stroke-width="1.5"/>
+
+  <!-- Clean rounded document card with exact folded corner -->
+  <g filter="url(#cardShadow)">
+    <path d="M33 33C33 28.0294 37.0294 24 42 24H68L91 47V91C91 95.9706 86.9706 100 82 100H42C37.0294 100 33 95.9706 33 91V33Z" fill="url(#pageGrad)"/>
+    <path d="M68 24V40C68 43.866 71.134 47 75 47H91L68 24Z" fill="url(#foldGrad)"/>
+  </g>
+
+  <!-- Structured minimal question bars -->
+  <rect x="45" y="49" width="17" height="6" rx="3" fill="#2563EB"/>
+  <rect x="45" y="62" width="34" height="6" rx="3" fill="#94A3B8" fill-opacity="0.56"/>
+  <rect x="45" y="75" width="23" height="6" rx="3" fill="#94A3B8" fill-opacity="0.42"/>
+
+  <!-- Luminous export badge with soft navy halo -->
+  <g filter="url(#badgeShadow)">
+    <circle cx="91" cy="88" r="20.5" fill="#172E69"/>
+    <circle cx="91" cy="88" r="18" fill="url(#badgeGrad)"/>
+    <circle cx="91" cy="88" r="17.4" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.2"/>
+    <path d="M91 79V96.2M91 96.2L84.4 89.6M91 96.2L97.6 89.6" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

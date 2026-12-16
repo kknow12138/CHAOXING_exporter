@@ -657,3 +657,32 @@ test('Vision OCR surfaces actionable OLLAMA_ORIGINS hint on local 403', async ()
     /OLLAMA_ORIGINS/
   );
 });
+
+test('Word and HTML exports apply FangSong_GB2312 for Chinese and Times New Roman for English by default', async () => {
+  const generator = loadGenerator();
+  const doc = await generator.generate({
+    title: '字体测试 Exam 2026',
+    questions: [{
+      number: 1,
+      type: '单选题',
+      title: '测试题干 CPU 与 RAM',
+      options: [{ label: 'A', text: '选项 Alpha' }],
+      answer: 'A. 选项 Alpha'
+    }]
+  });
+  const buf = await docx.Packer.toBuffer(doc);
+  const stylesXml = unzipText(buf, 'word/styles.xml');
+  const docXml = unzipText(buf, 'word/document.xml');
+  assert.match(stylesXml, /w:ascii="Times New Roman"/);
+  assert.match(stylesXml, /w:eastAsia="方正仿宋_GB2312"/);
+  assert.match(docXml, /w:ascii="Times New Roman"/);
+  assert.match(docXml, /w:eastAsia="方正仿宋_GB2312"/);
+
+  const state = loadPopup({ format: 'html' });
+  await state.context.downloadQuizHTML({
+    title: 'HTML字体测试',
+    questions: [{ number: 1, type: '单选题', title: '中文 English 123', options: [] }]
+  });
+  const html = await state.blobs[0].text();
+  assert.match(html, /font-family:"Times New Roman","方正仿宋_GB2312"/);
+});

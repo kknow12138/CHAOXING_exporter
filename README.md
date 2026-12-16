@@ -146,6 +146,18 @@ python3 -m venv .venv
 
 ## 更新日志
 
+### v1.5.5 · 2026-12-17（默认导出中英文字体设置）
+
+- Word 与 HTML / PDF 导出默认字体统一设置为中文 **方正仿宋_GB2312**、英文与数字 **Times New Roman**。
+
+[完整更新日志](CHANGELOG.md)
+
+### v1.5.4 · 2026-12-17（全新极简深蓝扩展徽标）
+
+- 全新设计极简深蓝渐变文档导出徽标（单独针对 16px 工具栏小尺寸优化），同步生成 Edge 商店 `300×300` 图标并统一弹窗顶部品牌视觉。
+
+[完整更新日志](CHANGELOG.md)
+
 ### v1.5.3 · 2026-12-17（Edge / Chrome 商店提交准备与一键打包）
 
 - 收紧 `manifest.json` 资源暴露范围并补全顶层 `icons` 声明，新增 `npm run package` 生成纯净商店上传 ZIP，配套 [PRIVACY.md](PRIVACY.md) 隐私政策与 [store/STORE_LISTING.md](store/STORE_LISTING.md) 商店提交文案包。

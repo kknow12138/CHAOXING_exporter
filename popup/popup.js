@@ -2328,9 +2328,9 @@ function downloadQuizHTML(data) {
 <title>${escHtml(title)} — 随堂题目</title>
 <style>
   @font-face{font-family:exam-data-decrypt-font;src:url("${escCssUrl(yuketangFontUrl)}") format("truetype");font-weight:normal;font-style:normal;font-display:block}
-  .xuetangx-com-encrypted-font{font-family:exam-data-decrypt-font,"PingFang SC","Microsoft YaHei",sans-serif}
+  .xuetangx-com-encrypted-font{font-family:exam-data-decrypt-font,"Times New Roman","方正仿宋_GB2312","FangSong_GB2312","FangSong","STFangsong",serif}
   *,*::before,*::after{box-sizing:border-box}
-  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  body{font-family:"Times New Roman","方正仿宋_GB2312","FangSong_GB2312","FangSong","STFangsong",serif;
        max-width:860px;margin:0 auto;padding:24px 16px;background:#f7f7f8;color:#333;line-height:1.7}
   h1{color:#1a1a2e;border-bottom:3px solid #4a90e2;padding-bottom:12px;margin-bottom:6px;font-size:22px}
   .meta{color:#999;font-size:13px;margin-bottom:24px}

@@ -1,5 +1,19 @@
 # 更新日志
 
+## v1.5.5 · 2026-12-17（设置默认导出中英文字体）
+
+- Word（`.docx`）导出默认字体统一设置为中文 **方正仿宋_GB2312**（`w:eastAsia="方正仿宋_GB2312"`）、英文与数字 **Times New Roman**（`w:ascii` / `w:hAnsi` / `w:cs="Times New Roman"`），在文档全局默认样式、标题与正文中完整生效。
+- HTML / PDF 导出同步将默认字体族设置为 `"Times New Roman", "方正仿宋_GB2312"`（并保留系统仿宋回退字体），保证网页浏览与打印 PDF 时中英文排版一致。
+
+86 项离线回归测试、脚本语法检查及 `dist/chaoxing-exporter-v1.5.5-store.zip` 构建通过。
+
+## v1.5.4 · 2026-12-17（全新极简深蓝扩展徽标）
+
+- 重新设计深海蓝渐变圆角矩形 + 极简折角试卷 + 悬浮导出箭头徽标，视觉风格与新版弹窗品牌顶栏完全统一；针对 `16×16` 工具栏图标单独做光学像素优化，小尺寸下依然锐利清晰。
+- 同步产出全套图标文件（`assets/icon16.png`、`assets/icon48.png`、`assets/icon128.png` 及 Edge 商店专用的 `store/icon300.png`），并统一更新弹窗顶部品牌徽标与商店提交包 `dist/chaoxing-exporter-v1.5.4-store.zip`。
+
+85 项离线回归测试、脚本语法检查及商店包构建通过。
+
 ## v1.5.3 · 2026-12-17（Edge / Chrome 扩展商店提交准备与一键打包）
 
 - 补全 `manifest.json` 顶层 `icons`（16 / 48 / 128px）声明，并将 `web_accessible_resources` 收紧为仅暴露 2 个字体映射 JSON 文件至支持的学习平台域名（移除 `<all_urls>`）。
