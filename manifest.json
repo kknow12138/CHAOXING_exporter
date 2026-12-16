@@ -1,22 +1,34 @@
 {
   "manifest_version": 3,
   "name": "题目导出助手",
-  "version": "1.4.8",
-  "description": "从学习通、长江雨课堂、课堂派、智慧树和智慧职教导出题目，保存为 Word 文档或 HTML 网页",
+  "version": "1.5.3",
+  "description": "从学习通、长江雨课堂、课堂派、智慧树和智慧职教导出题目（含填空与视觉识图），保存为 Word、HTML/PDF 或 Markdown",
+  "icons": {
+    "16": "assets/icon16.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
   "permissions": [
     "activeTab",
     "scripting",
-    "downloads"
+    "downloads",
+    "storage"
   ],
   "host_permissions": [
     "https://*.chaoxing.com/*",
     "https://*.yuketang.cn/*",
+    "https://*.xuetangx.com/*",
     "https://ketangpai.com/*",
     "https://*.ketangpai.com/*",
     "http://ketangpai.com/*",
     "http://*.ketangpai.com/*",
     "https://*.zhihuishu.com/*",
+    "https://*.icve.com.cn/*",
     "https://*.edu.cn/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "action": {
     "default_popup": "popup/popup.html",
@@ -53,8 +65,22 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["lib/*"],
-      "matches": ["<all_urls>"]
+      "resources": [
+        "lib/yuketang-font-map.json",
+        "lib/yuketang-glyph-hash-map.json"
+      ],
+      "matches": [
+        "https://*.chaoxing.com/*",
+        "https://*.yuketang.cn/*",
+        "https://*.xuetangx.com/*",
+        "https://ketangpai.com/*",
+        "https://*.ketangpai.com/*",
+        "http://ketangpai.com/*",
+        "http://*.ketangpai.com/*",
+        "https://*.zhihuishu.com/*",
+        "https://*.icve.com.cn/*",
+        "https://*.edu.cn/*"
+      ]
     }
   ]
 }

@@ -1,0 +1,57 @@
+# 题目导出助手隐私政策 / Question Exporter Privacy Policy
+
+生效日期 / Effective date 2026-12-17
+
+## 中文说明
+
+本政策适用于「题目导出助手」浏览器扩展。扩展在浏览器中生成 Word、HTML 或 Markdown 文件，供个人复习和归档。开发者不设数据接收服务器，不收集或出售个人数据。扩展不含广告追踪或第三方统计工具。
+
+### 普通导出
+
+扩展会在匹配的学习平台页面初始化字体解析。打开弹窗时，扩展根据当前标签页的网址识别平台。点击「导出」后，扩展读取题干、选项、个人作答、参考答案、得分、解析及相关图片，并将生成的文件保存到你选择的位置。
+
+扩展可能向学习平台和资源提供方请求作业数据、字体和图片。内置字形映射表加载失败时，扩展会尝试从 `forestpolice.org` 获取备用映射表。普通导出不调用视觉模型。
+
+### 可选视觉识图
+
+**识图默认关闭。** 启用后导出时，扩展会将题干、选项、个人作答、参考答案和解析中的图片连同模型名称和识别提示词直接发送至你配置的接口，用于识别文字和公式。图片内可见的个人信息也会随图片发送。使用前请检查图片内容和接口地址。
+
+- **拉取模型**会向配置的服务请求模型列表。**测试连接**会发送扩展内置的测试图片和简短提示词。这两项操作均可独立于导出使用。
+- 如果填写了 API Key，扩展会用它向配置的接口进行身份验证。开发者不接收这些请求或密钥。第三方服务如何保存、处理请求数据取决于该服务的政策。
+- 选择本机 Ollama 地址时，识别请求会发送到本机服务。学习平台资源仍可能需要联网加载。
+
+### 本地配置与权限
+
+- `storage` 用于将识图开关、API 地址、API Key、模型名称和图片处理模式保存在当前浏览器的 `chrome.storage.local` 中。关闭识图会停止导出时的识图请求，已保存的配置仍会保留。要移除密钥，请清空密钥输入框并点击「保存配置」。
+- `activeTab`、`scripting` 和学习平台站点权限用于识别当前平台、读取作业页面和嵌入式题卡，以及加载导出所需资源。扩展按需申请访问配置的视觉 API 站点的权限。
+- `downloads` 用于保存导出文件。已下载的文档由你自行保管和删除。
+
+如有疑问，请通过 [GitHub Issues](https://github.com/kknow12138/CHAOXING_exporter/issues) 联系开发者。公开反馈时请隐去密钥、个人信息和私人作业内容。
+
+---
+
+## English
+
+This policy applies to the Question Exporter browser extension. It creates Word, HTML and Markdown files in your browser for personal study and archiving. The developer operates no server to receive your data and does not collect or sell personal data. The extension contains no advertising trackers or third-party analytics.
+
+### Standard export
+
+The extension initializes font processing on matching learning platform pages. When you open the popup, it uses the current tab URL to identify the platform. When you select Export, it reads questions, options, your responses, reference answers, scores, explanations and related images, then saves the document to the location you choose.
+
+The extension may request assignment data, fonts and images from learning platforms and resource hosts. If the bundled glyph map fails to load, it tries to retrieve a fallback map from `forestpolice.org`. Standard exports do not call a vision model.
+
+### Optional vision OCR
+
+**OCR is off by default.** When you enable it and export, the extension sends images from questions, options, your responses, reference answers and explanations directly to your chosen endpoint, along with the model name and recognition prompts. The service uses these inputs to recognize text and formulas. Check the endpoint and images first, since any personal information visible in the images will also be sent.
+
+- Fetching models requests a list from the configured service. Testing the connection sends a built-in sample image and a short prompt. You can use either action independently of an export.
+- If you provide an API key, the extension uses it to authenticate requests to your chosen endpoint. The developer does not receive these requests or keys. The service provider's policies govern its handling and retention of request data.
+- With a local Ollama endpoint, recognition requests go to the local service. Loading learning platform resources may still require network access.
+
+### Local settings and permissions
+
+- `storage` saves your OCR preferences, endpoint, API key, model name and image mode in `chrome.storage.local` in your browser. Disabling OCR stops recognition during export and keeps your settings. To remove the key, clear the key field and save your settings.
+- `activeTab`, `scripting` and learning platform host permissions let the extension identify the platform, read assignments and embedded question panels, and load resources for export. Access to the configured vision API host is requested as needed.
+- `downloads` saves exported files. You control the storage and deletion of downloaded documents.
+
+Contact the developer through [GitHub Issues](https://github.com/kknow12138/CHAOXING_exporter/issues). Remove credentials, personal details and private coursework before posting publicly.

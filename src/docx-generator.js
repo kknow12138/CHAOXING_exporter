@@ -5,6 +5,14 @@ const MAX_IMAGE_WIDTH = 520;
 const MAX_IMAGE_HEIGHT = 360;
 const hasValue = (value) => value !== undefined && value !== null && value !== '';
 const textValue = (value) => Array.isArray(value) ? value.map(textValue).join('、') : String(value ?? '');
+const multilineRuns = (value, style = {}) => {
+  const lines = textValue(value).split(/\r?\n/);
+  return lines.map((line, index) => new TextRun({
+    ...style,
+    text: line,
+    ...(index > 0 ? { break: 1 } : {})
+  }));
+};
 
 export default class DocxGenerator {
   async generate(data) {
@@ -12,6 +20,9 @@ export default class DocxGenerator {
     if (!Array.isArray(questions) || questions.length === 0) {
       throw new Error('没有可导出的题目');
     }
+
+    this._imageCache = new Map();
+    await this.prefetchImages(questions);
 
     const doc = new Document({
       sections: [{
@@ -29,6 +40,45 @@ export default class DocxGenerator {
     });
 
     return doc;
+  }
+
+  async prefetchImages(questions) {
+    const urls = [];
+    const seen = new Set();
+    const collect = (images) => {
+      for (const img of images || []) {
+        const key = img?.dataUrl || img?.src;
+        if (key && !key.startsWith('data:image/') && !seen.has(key)) {
+          seen.add(key);
+          urls.push(key);
+        }
+      }
+    };
+    for (const q of questions || []) {
+      collect(q.titleImages);
+      for (const opt of q.options || []) collect(opt.images);
+      for (const group of q.optionGroups || []) {
+        for (const opt of group.options || []) collect(opt.images);
+      }
+      collect(q.myAnswerImages);
+      collect(q.answerImages);
+      collect(q.analysisImages);
+    }
+
+    let cursor = 0;
+    const workers = Math.min(4, urls.length);
+    const run = async () => {
+      while (cursor < urls.length) {
+        const url = urls[cursor++];
+        try {
+          const data = await this.fetchImageData(url);
+          this._imageCache.set(url, data || null);
+        } catch (error) {
+          this._imageCache.set(url, null);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => run()));
   }
 
   async generateQuestions(questions) {
@@ -63,7 +113,7 @@ export default class DocxGenerator {
         children: [
           new TextRun({ text: `${q.number}. `, bold: true }),
           new TextRun({ text: `[${q.type}]  ` }),
-          new TextRun({ text: textValue(q.title) })
+          ...multilineRuns(q.title)
         ],
         spacing: { before: 200, after: 100 }
       })
@@ -74,7 +124,7 @@ export default class DocxGenerator {
     for (const opt of q.options || []) {
       paragraphs.push(
         new Paragraph({
-          text: `   ${opt.label}. ${opt.text}`,
+          children: multilineRuns(`   ${opt.label}. ${opt.text}`),
           spacing: { after: 50 },
           indent: { left: 400 }
         })
@@ -90,7 +140,7 @@ export default class DocxGenerator {
         new Paragraph({
           children: [
             new TextRun({ text: '   我的答案: ', italics: true, color: '444444' }),
-            new TextRun({ text: myAns, italics: true, color: '444444' })
+            ...multilineRuns(myAns, { italics: true, color: '444444' })
           ],
           spacing: { after: 30 },
           indent: { left: 400 }
@@ -105,7 +155,7 @@ export default class DocxGenerator {
         new Paragraph({
           children: [
             new TextRun({ text: '   答案: ', italics: true }),
-            new TextRun({ text: stdAns, italics: true, color: '0070C0' })
+            ...multilineRuns(stdAns, { italics: true, color: '0070C0' })
           ],
           spacing: { after: 50 },
           indent: { left: 400 }
@@ -120,7 +170,7 @@ export default class DocxGenerator {
         new Paragraph({
           children: [
             new TextRun({ text: '   解析: ', italics: true }),
-            new TextRun({ text: textValue(q.analysis), italics: true, color: '888888' })
+            ...multilineRuns(q.analysis, { italics: true, color: '888888' })
           ],
           spacing: { after: 100 },
           indent: { left: 400 }
@@ -161,7 +211,7 @@ export default class DocxGenerator {
     paragraphs.push(this._sectionHeader('【题目内容】'));
     paragraphs.push(
       new Paragraph({
-        children: [new TextRun({ text: textValue(q.title) })],
+        children: multilineRuns(q.title),
         spacing: { after: 160 },
         indent: { left: 200 }
       })
@@ -172,7 +222,7 @@ export default class DocxGenerator {
       paragraphs.push(this._sectionHeader('【选项】'));
       for (const opt of q.options) {
         paragraphs.push(new Paragraph({
-          text: `${textValue(opt.label)}. ${textValue(opt.text)}`,
+          children: multilineRuns(`${textValue(opt.label)}. ${textValue(opt.text)}`),
           spacing: { after: 40 },
           indent: { left: 500 }
         }));
@@ -200,7 +250,7 @@ export default class DocxGenerator {
         for (const opt of group.options || []) {
           paragraphs.push(
             new Paragraph({
-              text: `${opt.label}. ${opt.text}`,
+              children: multilineRuns(`${opt.label}. ${opt.text}`),
               spacing: { after: 40 },
               indent: { left: 500 }
             })
@@ -216,7 +266,7 @@ export default class DocxGenerator {
       paragraphs.push(this._sectionHeader(`【我的答案】${scoreTag}`));
       paragraphs.push(
         new Paragraph({
-          children: [new TextRun({ text: textValue(q.myAnswer), color: '333333' })],
+          children: multilineRuns(q.myAnswer, { color: '333333' }),
           spacing: { after: 160 },
           indent: { left: 200 }
         })
@@ -230,7 +280,7 @@ export default class DocxGenerator {
       paragraphs.push(this._sectionHeader('【正确答案】'));
       paragraphs.push(
         new Paragraph({
-          children: [new TextRun({ text: textValue(refAnswer), color: '0070C0' })],
+          children: multilineRuns(refAnswer, { color: '0070C0' }),
           spacing: { after: 160 },
           indent: { left: 200 }
         })
@@ -243,7 +293,7 @@ export default class DocxGenerator {
       paragraphs.push(this._sectionHeader('【答案解析】'));
       paragraphs.push(
         new Paragraph({
-          children: [new TextRun({ text: textValue(q.analysis), color: '555555' })],
+          children: multilineRuns(q.analysis, { color: '555555' }),
           spacing: { after: 200 },
           indent: { left: 200 }
         })
@@ -296,12 +346,15 @@ export default class DocxGenerator {
   }
 
   async createImageRun(image) {
-    if (!image || !image.src) {
+    const source = image?.dataUrl || image?.src;
+    if (!image || !source) {
       return null;
     }
 
     try {
-      const data = await this.fetchImageData(image.src);
+      const data = this._imageCache?.has(source)
+        ? this._imageCache.get(source)
+        : await this.fetchImageData(source);
       if (!data) {
         return null;
       }
@@ -313,17 +366,41 @@ export default class DocxGenerator {
         altText: {
           name: image.alt || '题目图片',
           title: image.alt || '题目图片',
-          description: image.src
+          description: image.src || '题目图片'
         }
       });
     } catch (error) {
-      console.warn('图片加载失败:', image.src, error);
+      console.warn('图片加载失败:', source, error);
       return null;
     }
   }
 
+  async convertUnsupportedImageToPng(buffer, contentType) {
+    if (
+      !/image\/(webp|svg\+xml)/i.test(contentType || '') ||
+      typeof Blob === 'undefined' ||
+      typeof createImageBitmap !== 'function' ||
+      typeof OffscreenCanvas !== 'function'
+    ) {
+      return buffer;
+    }
+    try {
+      const bitmap = await createImageBitmap(new Blob([buffer], { type: contentType }));
+      const canvas = new OffscreenCanvas(bitmap.width || 1, bitmap.height || 1);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close?.();
+      const pngBlob = await canvas.convertToBlob({ type: 'image/png' });
+      return await pngBlob.arrayBuffer();
+    } catch (error) {
+      return buffer;
+    }
+  }
+
   async fetchImageData(src) {
-    if (src.startsWith('data:image/')) {
+    if (typeof src === 'string' && src.startsWith('data:image/')) {
       return src;
     }
 
@@ -342,7 +419,8 @@ export default class DocxGenerator {
         return null;
       }
 
-      return await response.arrayBuffer();
+      const buffer = await response.arrayBuffer();
+      return await this.convertUnsupportedImageToPng(buffer, contentType);
     } finally {
       clearTimeout(timeout);
     }

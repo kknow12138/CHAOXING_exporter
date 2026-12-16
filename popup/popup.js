@@ -25,11 +25,668 @@ const platformConfigs = {
   }
 };
 
+const OCR_STORAGE_KEY = 'visionOcrConfig';
+const OCR_PRESETS = {
+  openai: { apiBaseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  dashscope: { apiBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-vl-plus' },
+  gemini: { apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+  zhipu: { apiBaseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4v-flash' },
+  siliconflow: { apiBaseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-VL-72B-Instruct' },
+  ollama: { apiBaseUrl: 'http://localhost:11434/v1', model: 'qwen2.5vl' }
+};
+
+let currentOcrConfig = {
+  enabled: false,
+  apiBaseUrl: 'https://api.openai.com/v1',
+  apiKey: '',
+  model: 'gpt-4o-mini',
+  mode: 'keep_both'
+};
+
 document.querySelectorAll('.platform-btn').forEach((button) => {
   button.addEventListener('click', () => {
     handlePlatformExtract(button.dataset.platform);
   });
 });
+
+initPopupNavigation();
+initVisionOcrPanel();
+listenBackgroundJobUpdates();
+detectCurrentTabPlatform();
+
+function switchPopupTab(tabName) {
+  const buttons = Array.from(document.querySelectorAll('.tab-btn[data-tab]'));
+  const panels = Array.from(document.querySelectorAll('.tab-panel'));
+  const footerGuideBtn = document.getElementById('footer-guide-btn');
+
+  buttons.forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  panels.forEach((panel) => {
+    panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+  });
+
+  if (footerGuideBtn) {
+    footerGuideBtn.textContent = tabName === 'guide' ? '返回导出' : '查看指南';
+  }
+}
+
+function initPopupNavigation() {
+  document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchPopupTab(btn.dataset.tab));
+  });
+
+  const footerGuideBtn = document.getElementById('footer-guide-btn');
+  footerGuideBtn?.addEventListener('click', () => {
+    const isGuideOpen = document.getElementById('tab-guide')?.classList.contains('active');
+    switchPopupTab(isGuideOpen ? 'export' : 'guide');
+  });
+
+  const syncFormatSelection = () => {
+    document.querySelectorAll('.format-option').forEach((label) => {
+      const input = label.querySelector('input[name="export-format"]');
+      label.classList.toggle('selected', Boolean(input?.checked));
+    });
+  };
+  document.querySelectorAll('input[name="export-format"]').forEach((input) => {
+    input.addEventListener('change', syncFormatSelection);
+  });
+  syncFormatSelection();
+}
+
+function detectCurrentTabPlatform() {
+  if (!chrome?.tabs?.query) return;
+  chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+    if (!tab?.url) return;
+    const matched = Object.keys(platformConfigs).find((key) => isSupportedPlatformPage(tab.url, key));
+    if (!matched) return;
+
+    const pill = document.getElementById('page-detect-pill');
+    if (pill) {
+      pill.textContent = `已识别：${platformConfigs[matched].name}`;
+      pill.classList.remove('hidden');
+    }
+
+    document.querySelectorAll('.platform-card[data-platform-card]').forEach((card) => {
+      card.classList.toggle('is-current', card.dataset.platformCard === matched);
+    });
+  }).catch(() => {
+    // 非关键检测，静默忽略
+  });
+}
+
+function initVisionOcrPanel() {
+  const enabledInput = document.getElementById('ocr-enabled');
+  const toggleBtn = document.getElementById('ocr-toggle-btn');
+  const settingsBox = document.getElementById('ocr-settings');
+  const presetSelect = document.getElementById('ocr-preset');
+  const baseUrlInput = document.getElementById('ocr-base-url');
+  const apiKeyInput = document.getElementById('ocr-api-key');
+  const keyToggleBtn = document.getElementById('ocr-key-toggle');
+  const modelInput = document.getElementById('ocr-model');
+  const fetchModelsBtn = document.getElementById('ocr-fetch-models-btn');
+  const modelPicker = document.getElementById('ocr-model-picker');
+  const modelCount = document.getElementById('ocr-model-count');
+  const visionOnlyCheckbox = document.getElementById('ocr-vision-only');
+  const modelSelect = document.getElementById('ocr-model-select');
+  const modeSelect = document.getElementById('ocr-mode');
+  const saveBtn = document.getElementById('ocr-save-btn');
+  const testBtn = document.getElementById('ocr-test-btn');
+  const msgBox = document.getElementById('ocr-msg');
+  const ollamaGuide = document.getElementById('ollama-guide');
+
+  if (!enabledInput || !settingsBox) return;
+
+  const isLocalEndpoint = (url) => {
+    const val = String(url || '').trim();
+    return /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?/i.test(val) || /:11434(?:\/|$)/.test(val);
+  };
+
+  const syncOllamaGuideVisibility = () => {
+    if (!ollamaGuide) return;
+    const isOllama = presetSelect?.value === 'ollama' || isLocalEndpoint(baseUrlInput?.value);
+    ollamaGuide.classList.toggle('hidden', !isOllama);
+  };
+
+  if (ollamaGuide) {
+    const osBtns = Array.from(ollamaGuide.querySelectorAll('.os-btn[data-os]'));
+    const switchGuideOs = (os) => {
+      osBtns.forEach((b) => b.classList.toggle('active', b.dataset.os === os));
+      ollamaGuide.querySelectorAll('[data-os-only]').forEach((el) => {
+        el.classList.toggle('hidden', el.dataset.osOnly !== os);
+      });
+    };
+    osBtns.forEach((btn) => {
+      btn.addEventListener('click', () => switchGuideOs(btn.dataset.os));
+    });
+    const isWin = typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || navigator.userAgent || '');
+    switchGuideOs(isWin ? 'win' : 'mac');
+
+    ollamaGuide.querySelectorAll('.copy-btn[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const text = btn.dataset.copy || '';
+        if (!text) return;
+        try {
+          if (navigator?.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select?.();
+            document.execCommand?.('copy');
+            document.body.removeChild(ta);
+          }
+          const orig = btn.textContent;
+          btn.textContent = '已复制';
+          setTimeout(() => { btn.textContent = orig; }, 1500);
+        } catch (error) {
+          showMsg(`请手动复制命令：${text}`, false);
+        }
+      });
+    });
+  }
+
+  let fetchedModels = [];
+
+  const renderModelSelect = () => {
+    if (!modelSelect || !modelPicker) return;
+    if (fetchedModels.length === 0) {
+      modelPicker.classList.add('hidden');
+      return;
+    }
+
+    const visionOnly = Boolean(visionOnlyCheckbox?.checked);
+    const visionModels = fetchedModels.filter((m) => m.isVisionLikely);
+    const otherModels = visionOnly ? [] : fetchedModels.filter((m) => !m.isVisionLikely);
+    const shownCount = visionModels.length + otherModels.length;
+
+    if (modelCount) {
+      modelCount.textContent = visionModels.length > 0
+        ? `共 ${fetchedModels.length} 个模型（视觉推荐 ${visionModels.length}）`
+        : `共获取 ${fetchedModels.length} 个可用模型`;
+    }
+
+    const currentVal = (modelInput?.value || '').trim();
+    const buildOptions = (items) => items.map((item) => {
+      const selected = item.id === currentVal ? ' selected' : '';
+      return `<option value="${escHtml(item.id)}"${selected}>${escHtml(item.id)}</option>`;
+    }).join('');
+
+    let optionsHtml = `<option value="">-- 请从以下 ${shownCount} 个模型中选择 --</option>`;
+    if (visionModels.length > 0 && otherModels.length > 0) {
+      optionsHtml += `<optgroup label="推荐视觉 / 多模态模型 (${visionModels.length})">${buildOptions(visionModels)}</optgroup>`;
+      optionsHtml += `<optgroup label="其他可用模型 (${otherModels.length})">${buildOptions(otherModels)}</optgroup>`;
+    } else if (visionModels.length > 0) {
+      optionsHtml += buildOptions(visionModels);
+    } else {
+      optionsHtml += buildOptions(otherModels);
+    }
+
+    modelSelect.innerHTML = optionsHtml;
+    if (currentVal && fetchedModels.some((m) => m.id === currentVal) && (!visionOnly || visionModels.some((m) => m.id === currentVal))) {
+      modelSelect.value = currentVal;
+    }
+    modelPicker.classList.remove('hidden');
+  };
+
+  const showMsg = (text, ok = true) => {
+    if (!msgBox) return;
+    msgBox.textContent = text;
+    msgBox.className = `ocr-msg ${ok ? 'ok' : 'err'}`;
+  };
+
+  const renderConfig = (cfg) => {
+    currentOcrConfig = { ...currentOcrConfig, ...(cfg || {}) };
+    enabledInput.checked = Boolean(currentOcrConfig.enabled);
+    if (baseUrlInput) baseUrlInput.value = currentOcrConfig.apiBaseUrl || '';
+    if (apiKeyInput) apiKeyInput.value = currentOcrConfig.apiKey || '';
+    if (modelInput) modelInput.value = currentOcrConfig.model || '';
+    if (modeSelect) modeSelect.value = currentOcrConfig.mode || 'keep_both';
+    if (presetSelect) {
+      const matchedPreset = Object.entries(OCR_PRESETS).find(([, p]) => p.apiBaseUrl === (currentOcrConfig.apiBaseUrl || ''));
+      presetSelect.value = matchedPreset ? matchedPreset[0] : 'custom';
+    }
+    syncOllamaGuideVisibility();
+    updateOcrBadge();
+  };
+
+  const readFormConfig = () => ({
+    enabled: Boolean(enabledInput.checked),
+    apiBaseUrl: (baseUrlInput?.value || '').trim(),
+    apiKey: (apiKeyInput?.value || '').trim(),
+    model: (modelInput?.value || '').trim(),
+    mode: modeSelect?.value || 'keep_both'
+  });
+
+  const persistConfig = async (cfg) => {
+    currentOcrConfig = { ...currentOcrConfig, ...cfg };
+    updateOcrBadge();
+    if (chrome?.storage?.local?.set) {
+      await chrome.storage.local.set({ [OCR_STORAGE_KEY]: currentOcrConfig });
+    }
+  };
+
+  toggleBtn?.addEventListener('click', () => {
+    switchPopupTab('ocr');
+  });
+
+  keyToggleBtn?.addEventListener('click', () => {
+    if (!apiKeyInput) return;
+    const isHidden = apiKeyInput.type === 'password';
+    apiKeyInput.type = isHidden ? 'text' : 'password';
+    keyToggleBtn.textContent = isHidden ? '隐藏' : '显示';
+  });
+
+  enabledInput.addEventListener('change', async () => {
+    const next = readFormConfig();
+    if (next.enabled && (!next.apiBaseUrl || !next.model)) {
+      switchPopupTab('ocr');
+      showMsg('请先填写视觉模型 API 地址和模型名称，然后保存', false);
+    }
+    await persistConfig(next);
+  });
+
+  presetSelect?.addEventListener('change', () => {
+    const preset = OCR_PRESETS[presetSelect.value];
+    if (preset) {
+      if (baseUrlInput) baseUrlInput.value = preset.apiBaseUrl;
+      if (modelInput) modelInput.value = preset.model;
+      fetchedModels = [];
+      renderModelSelect();
+    }
+    syncOllamaGuideVisibility();
+  });
+
+  baseUrlInput?.addEventListener('input', () => {
+    syncOllamaGuideVisibility();
+  });
+
+  visionOnlyCheckbox?.addEventListener('change', () => {
+    renderModelSelect();
+  });
+
+  modelSelect?.addEventListener('change', () => {
+    const chosen = (modelSelect.value || '').trim();
+    if (!chosen || !modelInput) return;
+    modelInput.value = chosen;
+    showMsg(`已选择模型：${chosen}（点击「保存配置」生效）`, true);
+  });
+
+  fetchModelsBtn?.addEventListener('click', async () => {
+    const cfg = readFormConfig();
+    if (!cfg.apiBaseUrl) {
+      showMsg('请先填写 API Base URL，再拉取可用模型', false);
+      return;
+    }
+    fetchModelsBtn.disabled = true;
+    const origText = fetchModelsBtn.textContent;
+    fetchModelsBtn.textContent = '拉取中...';
+    showMsg('正在从 API 源获取可用模型列表...', true);
+    try {
+      await ensureApiOriginPermission(cfg.apiBaseUrl);
+      const resp = await chrome.runtime.sendMessage({
+        action: 'fetchVisionModels',
+        ocrConfig: { apiBaseUrl: cfg.apiBaseUrl, apiKey: cfg.apiKey }
+      });
+      if (!resp?.success) {
+        throw new Error(resp?.error || '拉取模型列表失败');
+      }
+      fetchedModels = Array.isArray(resp.models) ? resp.models : [];
+      if (visionOnlyCheckbox) {
+        visionOnlyCheckbox.checked = false;
+      }
+      renderModelSelect();
+      const firstRecommended = fetchedModels.find((m) => m.isVisionLikely)?.id || fetchedModels[0]?.id;
+      if (modelInput && !modelInput.value.trim() && firstRecommended) {
+        modelInput.value = firstRecommended;
+        if (modelSelect) modelSelect.value = firstRecommended;
+      }
+      showMsg(
+        `已拉取 ${resp.total} 个模型${resp.visionCount ? `，其中 ${resp.visionCount} 个视觉/多模态模型已置顶` : ''}`,
+        true
+      );
+    } catch (error) {
+      showMsg(error.message || '拉取模型列表失败', false);
+    } finally {
+      fetchModelsBtn.disabled = false;
+      fetchModelsBtn.textContent = origText;
+    }
+  });
+
+  saveBtn?.addEventListener('click', async () => {
+    try {
+      const cfg = readFormConfig();
+      if (!cfg.apiBaseUrl || !cfg.model) {
+        showMsg('请填写完整的 API Base URL 和模型名称', false);
+        return;
+      }
+      await ensureApiOriginPermission(cfg.apiBaseUrl);
+      await persistConfig(cfg);
+      showMsg(
+        cfg.enabled
+          ? '配置已保存，视觉识图已处于启用状态'
+          : '配置已保存到本地（可在「题目导出」页开启识图开关）',
+        true
+      );
+    } catch (error) {
+      showMsg(error.message || '保存配置失败', false);
+    }
+  });
+
+  testBtn?.addEventListener('click', async () => {
+    const cfg = readFormConfig();
+    if (!cfg.apiBaseUrl || !cfg.model) {
+      showMsg('请先填写 API Base URL 和模型名称', false);
+      return;
+    }
+    testBtn.disabled = true;
+    showMsg('正在测试视觉模型连通性...', true);
+    try {
+      await ensureApiOriginPermission(cfg.apiBaseUrl);
+      const resp = await chrome.runtime.sendMessage({
+        action: 'testVisionOcr',
+        ocrConfig: cfg
+      });
+      if (!resp?.success) {
+        throw new Error(resp?.error || '测试失败');
+      }
+      await persistConfig(cfg);
+      showMsg(`连接成功（模型响应：${resp.reply || 'OK'}）`, true);
+    } catch (error) {
+      showMsg(error.message || '连接测试失败', false);
+    } finally {
+      testBtn.disabled = false;
+    }
+  });
+
+  if (chrome?.storage?.local?.get) {
+    chrome.storage.local.get([OCR_STORAGE_KEY]).then((result) => {
+      if (result && result[OCR_STORAGE_KEY]) {
+        renderConfig(result[OCR_STORAGE_KEY]);
+      } else {
+        renderConfig(currentOcrConfig);
+      }
+    }).catch(() => renderConfig(currentOcrConfig));
+  } else {
+    renderConfig(currentOcrConfig);
+  }
+}
+
+function updateOcrBadge() {
+  const badge = document.getElementById('ocr-badge');
+  if (!badge) return;
+  if (currentOcrConfig.enabled) {
+    badge.textContent = currentOcrConfig.model || '已启用';
+    badge.className = 'ocr-badge active';
+  } else {
+    badge.textContent = '未启用';
+    badge.className = 'ocr-badge';
+  }
+}
+
+function getActiveOcrConfig() {
+  const enabledEl = document.getElementById('ocr-enabled');
+  const baseUrlEl = document.getElementById('ocr-base-url');
+  const apiKeyEl = document.getElementById('ocr-api-key');
+  const modelEl = document.getElementById('ocr-model');
+  const modeEl = document.getElementById('ocr-mode');
+  const enabled = enabledEl ? Boolean(enabledEl.checked) : Boolean(currentOcrConfig.enabled);
+  if (!enabled) {
+    return { ...currentOcrConfig, enabled: false };
+  }
+  return {
+    enabled: true,
+    apiBaseUrl: (baseUrlEl?.value || currentOcrConfig.apiBaseUrl || '').trim(),
+    apiKey: (apiKeyEl?.value || currentOcrConfig.apiKey || '').trim(),
+    model: (modelEl?.value || currentOcrConfig.model || '').trim(),
+    mode: modeEl?.value || currentOcrConfig.mode || 'keep_both'
+  };
+}
+
+async function ensureApiOriginPermission(apiBaseUrl) {
+  if (!chrome?.permissions?.request || !apiBaseUrl) return;
+  try {
+    const parsed = new URL(apiBaseUrl);
+    if (!/^https?:$/i.test(parsed.protocol)) return;
+    const originPattern = `${parsed.origin}/*`;
+    const has = chrome.permissions.contains
+      ? await chrome.permissions.contains({ origins: [originPattern] })
+      : false;
+    if (!has) {
+      await chrome.permissions.request({ origins: [originPattern] });
+    }
+  } catch (error) {
+    // 非关键错误：若目标 API 支持 CORS 仍可正常调用
+  }
+}
+
+function listenBackgroundJobUpdates() {
+  if (!chrome?.runtime?.onMessage?.addListener) return;
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.action !== 'exportJobUpdate' || !message.job) return;
+    const statusDiv = document.getElementById('status');
+    if (!statusDiv) return;
+    const { state, stage, progress } = message.job;
+    if (state === 'running' && stage === 'ocr' && progress?.total) {
+      statusDiv.textContent = `正在识别图片文字 ${progress.done}/${progress.total}...`;
+      statusDiv.className = 'status loading';
+    } else if (state === 'running' && stage === 'docx') {
+      statusDiv.textContent = '图片识别完成，正在生成 Word 文档...';
+      statusDiv.className = 'status loading';
+    }
+  });
+}
+
+function collectDataImages(data) {
+  const images = [];
+  const push = (list) => {
+    for (const img of list || []) {
+      if (img && (img.src || img.dataUrl)) images.push(img);
+    }
+  };
+  for (const q of data?.questions || []) {
+    push(q.titleImages);
+    for (const o of q.options || []) push(o.images);
+    for (const g of q.optionGroups || []) {
+      for (const o of g.options || []) push(o.images);
+    }
+    push(q.myAnswerImages);
+    push(q.answerImages);
+    push(q.analysisImages);
+  }
+  return images;
+}
+
+async function inlineImagesFromTab(tabId, data) {
+  const allImages = collectDataImages(data);
+  const urls = Array.from(new Set(
+    allImages
+      .map((img) => img.src)
+      .filter((src) => src && !src.startsWith('data:image/'))
+  ));
+  if (urls.length === 0 || !chrome?.scripting?.executeScript) return;
+
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: async (targetUrls) => {
+        const toBase64 = (bytes) => {
+          const CHUNK = 8192;
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += CHUNK) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+          }
+          return btoa(binary);
+        };
+        const blobToDataUrl = async (blob) => {
+          const mime = (blob.type || 'image/png').split(';')[0].trim().toLowerCase();
+          if (/image\/(webp|svg\+xml)/i.test(mime) && typeof createImageBitmap === 'function') {
+            try {
+              const bmp = await createImageBitmap(blob);
+              const canvas = document.createElement('canvas');
+              canvas.width = bmp.width || 1;
+              canvas.height = bmp.height || 1;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(bmp, 0, 0);
+              bmp.close?.();
+              return { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
+            } catch (e) {
+              // fallback below
+            }
+          }
+          const buf = await blob.arrayBuffer();
+          return { dataUrl: `data:${mime.startsWith('image/') ? mime : 'image/png'};base64,${toBase64(new Uint8Array(buf))}` };
+        };
+
+        const out = {};
+        const urlSet = new Set(targetUrls);
+        // 1) 优先从页面已加载 <img> 中直接绘制（零额外网络请求，支持 blob: 与防盗链图）
+        for (const img of Array.from(document.querySelectorAll('img'))) {
+          const src = img.getAttribute('data-src') || img.getAttribute('data-original') || img.currentSrc || img.getAttribute('src') || '';
+          let resolved = src;
+          try { resolved = src.startsWith('blob:') || src.startsWith('data:') ? src : new URL(src, location.href).href; } catch (e) {}
+          if (!urlSet.has(resolved) || out[resolved] || !img.complete || !img.naturalWidth) continue;
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+            out[resolved] = { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
+          } catch (e) {
+            // 跨域画布污染，交由下方 fetch 或后台处理
+          }
+        }
+
+        // 2) 对仍未转换的 URL（含 blob: 或同源带 Cookie 图）尝试在页面上下文 fetch
+        for (const url of targetUrls) {
+          if (out[url]) continue;
+          try {
+            const sameOrigin = url.startsWith('blob:') || new URL(url).origin === location.origin;
+            if (!sameOrigin) continue;
+            const resp = await fetch(url, { credentials: 'include' });
+            if (!resp.ok) continue;
+            const blob = await resp.blob();
+            if (blob.type && !blob.type.startsWith('image/')) continue;
+            out[url] = await blobToDataUrl(blob);
+          } catch (e) {
+            // 交由后台兜底
+          }
+        }
+        return out;
+      },
+      args: [urls]
+    });
+
+    const merged = {};
+    for (const item of results || []) {
+      if (item?.result && typeof item.result === 'object') {
+        Object.assign(merged, item.result);
+      }
+    }
+
+    for (const img of allImages) {
+      const info = img?.src ? merged[img.src] : null;
+      if (info?.dataUrl) {
+        img.dataUrl = info.dataUrl;
+        if (!img.width && info.width) img.width = info.width;
+        if (!img.height && info.height) img.height = info.height;
+      }
+    }
+  } catch (error) {
+    // 忽略预抓取异常，后续后台自动兜底下载
+  }
+}
+
+async function finalizeAndExport(tabId, data, platformLabel, exportFormat, statusDiv, resultDiv) {
+  const ocrConfig = getActiveOcrConfig();
+  const allImages = collectDataImages(data);
+  const hasBlobImages = allImages.some((img) => String(img.src || '').startsWith('blob:'));
+
+  if (allImages.length > 0 && (hasBlobImages || ocrConfig.enabled)) {
+    statusDiv.textContent = '正在准备题目图片...';
+    statusDiv.className = 'status loading';
+    await inlineImagesFromTab(tabId, data);
+  }
+
+  if (ocrConfig.enabled && allImages.length > 0) {
+    if (!ocrConfig.apiBaseUrl || !ocrConfig.model) {
+      throw new Error('已启用图片转文字，请先在「配置」中填写视觉大模型 API 地址和模型名称');
+    }
+    await ensureApiOriginPermission(ocrConfig.apiBaseUrl);
+  }
+
+  const formatLabel = exportFormat === 'html'
+    ? ' HTML 网页'
+    : exportFormat === 'md'
+      ? ' Markdown 文档'
+      : ' Word 文档';
+
+  statusDiv.textContent = ocrConfig.enabled && allImages.length > 0
+    ? `已抓取 ${data.totalCount} 题，正在调用视觉模型识别图片文字...`
+    : `${platformLabel}成功抓取 ${data.totalCount} 道题目`;
+  statusDiv.className = ocrConfig.enabled && allImages.length > 0 ? 'status loading' : 'status success';
+
+  resultDiv.innerHTML = `
+    <p>✓ 平台: ${escHtml(platformLabel)}</p>
+    <p>✓ 题目数量: ${data.totalCount}</p>
+    <p>✓ 正在${ocrConfig.enabled && allImages.length > 0 ? '识别图片文字并' : ''}生成${formatLabel}...</p>
+  `;
+  resultDiv.className = 'result';
+
+  let finalData = data;
+  let ocrStats = null;
+
+  if (exportFormat === 'html' || exportFormat === 'md') {
+    if (ocrConfig.enabled && allImages.length > 0) {
+      const ocrResp = await chrome.runtime.sendMessage({
+        action: 'runVisionOcr',
+        data,
+        ocrConfig
+      });
+      if (!ocrResp?.success) {
+        throw new Error(ocrResp?.error || '图片文字识别失败');
+      }
+      finalData = ocrResp.data;
+      ocrStats = ocrResp.stats;
+    }
+    if (exportFormat === 'html') {
+      downloadQuizHTML(finalData);
+    } else {
+      downloadQuizMarkdown(finalData);
+    }
+  } else {
+    const docxResp = await generateAndDownload(finalData, ocrConfig);
+    ocrStats = docxResp?.ocrStats || null;
+  }
+
+  statusDiv.textContent = `${platformLabel}成功导出 ${finalData.totalCount} 道题目`;
+  statusDiv.className = 'status success';
+
+  const ocrLine = ocrStats && ocrStats.unique > 0
+    ? `<p>✓ 图片转文字: 成功 ${ocrStats.succeeded}/${ocrStats.unique} 张${ocrStats.failed ? `（${ocrStats.failed} 张保留原图）` : ''}</p>`
+    : '';
+  const doneText = exportFormat === 'html'
+    ? 'HTML 网页已生成并下载，可打开后打印为 PDF'
+    : exportFormat === 'md'
+      ? 'Markdown 文档已生成并下载'
+      : 'Word 文档已生成并下载';
+
+  resultDiv.innerHTML = `
+    <p>✓ 平台: ${escHtml(platformLabel)}</p>
+    <p>✓ 题目数量: ${finalData.totalCount}</p>
+    ${ocrLine}
+    <p>✓ ${doneText}</p>
+  `;
+}
 
 async function handlePlatformExtract(platform) {
   const statusDiv = document.getElementById('status');
@@ -57,27 +714,7 @@ async function handlePlatformExtract(platform) {
       statusDiv.textContent = '正在读取作业和逐题解析，请保持此窗口打开，暂勿手动切题…';
       const response = await extractYuketangLmsGraphExercise(tab.id, tab.url);
       if (!response.success) throw new Error(response.error);
-
-      statusDiv.textContent = `雨课堂成功抓取 ${response.data.totalCount} 道题目`;
-      statusDiv.className = 'status success';
-      resultDiv.innerHTML = `
-        <p>✓ 平台: 雨课堂（AI 学习空间作业）</p>
-        <p>✓ 题目数量: ${response.data.totalCount}</p>
-        <p>✓ 正在生成${exportFormat === 'html' ? ' HTML 网页' : ' Word 文档'}...</p>
-      `;
-      resultDiv.className = 'result';
-
-      if (exportFormat === 'html') {
-        downloadQuizHTML(response.data);
-      } else {
-        await generateAndDownload(response.data);
-      }
-
-      resultDiv.innerHTML = `
-        <p>✓ 平台: 雨课堂（AI 学习空间作业）</p>
-        <p>✓ 题目数量: ${response.data.totalCount}</p>
-        <p>✓ ${exportFormat === 'html' ? 'HTML 网页已生成并下载，可打开后打印为 PDF' : 'Word 文档已生成并下载'}</p>
-      `;
+      await finalizeAndExport(tab.id, response.data, '雨课堂（AI 学习空间作业）', exportFormat, statusDiv, resultDiv);
       return;
     }
 
@@ -85,25 +722,7 @@ async function handlePlatformExtract(platform) {
     if (platform === 'yuketang' && isYuketangCardsPage(tab.url)) {
       const response = await extractYuketangCards(tab.id, tab.url);
       if (!response.success) throw new Error(response.error);
-
-      statusDiv.textContent = `雨课堂成功抓取 ${response.data.totalCount} 道题目`;
-      statusDiv.className = 'status success';
-      resultDiv.innerHTML = `
-        <p>✓ 平台: 雨课堂（习题集）</p>
-        <p>✓ 题目数量: ${response.data.totalCount}</p>
-        <p>✓ 正在生成${exportFormat === 'html' ? ' HTML 网页' : ' Word 文档'}...</p>
-      `;
-      resultDiv.className = 'result';
-      if (exportFormat === 'html') {
-        downloadQuizHTML(response.data);
-      } else {
-        await generateAndDownload(response.data);
-      }
-      resultDiv.innerHTML = `
-        <p>✓ 平台: 雨课堂（习题集）</p>
-        <p>✓ 题目数量: ${response.data.totalCount}</p>
-        <p>✓ ${exportFormat === 'html' ? 'HTML 网页已生成并下载，可打开后打印为 PDF' : 'Word 文档已生成并下载'}</p>
-      `;
+      await finalizeAndExport(tab.id, response.data, '雨课堂（习题集）', exportFormat, statusDiv, resultDiv);
       return;
     }
 
@@ -113,27 +732,7 @@ async function handlePlatformExtract(platform) {
       throw new Error(response.error);
     }
 
-    statusDiv.textContent = `${config.name}成功抓取 ${response.data.totalCount} 道题目`;
-    statusDiv.className = 'status success';
-
-    resultDiv.innerHTML = `
-      <p>平台: ${config.name}</p>
-      <p>题目数量: ${response.data.totalCount}</p>
-      <p>正在生成${exportFormat === 'html' ? ' HTML 网页' : ' Word 文档'}...</p>
-    `;
-    resultDiv.className = 'result';
-
-    if (exportFormat === 'html') {
-      downloadQuizHTML(response.data);
-    } else {
-      await generateAndDownload(response.data);
-    }
-
-    resultDiv.innerHTML = `
-      <p>✓ 平台: ${config.name}</p>
-      <p>✓ 题目数量: ${response.data.totalCount}</p>
-      <p>✓ ${exportFormat === 'html' ? 'HTML 网页已生成并下载，可打开后打印为 PDF' : 'Word 文档已生成并下载'}</p>
-    `;
+    await finalizeAndExport(tab.id, response.data, config.name, exportFormat, statusDiv, resultDiv);
   } catch (error) {
     statusDiv.textContent = '错误: ' + error.message;
     statusDiv.className = 'status error';
@@ -149,15 +748,20 @@ function getSelectedExportFormat() {
   return document.querySelector('input[name="export-format"]:checked')?.value || 'docx';
 }
 
-async function generateAndDownload(data) {
-  const response = await chrome.runtime.sendMessage({
+async function generateAndDownload(data, ocrConfig = null) {
+  const payload = {
     action: 'generateDocx',
     data: data
-  });
+  };
+  if (ocrConfig?.enabled) {
+    payload.ocrConfig = ocrConfig;
+  }
+  const response = await chrome.runtime.sendMessage(payload);
 
   if (!response?.success) {
     throw new Error(response?.error || '未收到导出结果，请重新打开扩展后重试');
   }
+  return response;
 }
 
 async function extractQuestionsFromTab(tabId, platform, url) {
@@ -790,6 +1394,54 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
           throw new Error(`第 ${order} 题解析未加载完成，请刷新作业后重试`);
         };
 
+        const readFillBlankReview = (panel, remark, fields) => {
+          const typeText = cleanText(panel.querySelector('.item-type')?.textContent || '');
+          const blankInputs = Array.from(panel.querySelectorAll('.item-body input[type="text"], .item-body textarea, .item-body .blank-item, .item-body .fill-blank-item, .item-body .blank-input'));
+          if (!/填空/.test(typeText) && blankInputs.length === 0) return;
+
+          const formatBlanks = (items) => {
+            const cleaned = items.map((s) => cleanText(s)).filter(Boolean);
+            if (cleaned.length === 0) return '';
+            if (cleaned.length === 1) return cleaned[0];
+            const numbered = cleaned.every((s) => /^(?:[(（]\d+[)）]|第\s*\d+\s*空|\d+[.．、:：])/.test(s));
+            return numbered ? cleaned.join(' ') : cleaned.map((s, idx) => `(${idx + 1}) ${s}`).join(' ');
+          };
+
+          const myParts = blankInputs
+            .map((node) => {
+              if (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA') {
+                return node.value || node.getAttribute('value') || '';
+              }
+              return readVisibleText(node);
+            })
+            .filter(Boolean);
+          if (myParts.length > 0 && !fields.myAnswer) {
+            fields.myAnswer = formatBlanks(myParts);
+            fields.myAnswerHtml = '';
+            fields.showMyAnswer = true;
+          }
+
+          if (remark) {
+            const answerNodes = Array.from(remark.querySelectorAll('.blank-answer, .fill-blank-answer, .answer-item, li, p, div'))
+              .filter((child) => {
+                const text = cleanText(readVisibleText(child));
+                return /^(?:正确答案|参考答案|标准答案)\s*[:：]/.test(text) &&
+                  !Array.from(child.children || []).some((sub) => /^(?:正确答案|参考答案|标准答案)\s*[:：]/.test(cleanText(readVisibleText(sub))));
+              });
+            const answerNode = answerNodes[0];
+            if (answerNode) {
+              const rawAns = readVisibleText(answerNode).replace(/^(?:正确答案|参考答案|标准答案)\s*[:：]\s*/, '').trim();
+              const ansImages = extractImages(answerNode);
+              if (rawAns || ansImages.length > 0) {
+                fields.answer = rawAns;
+                fields.correctAnswer = rawAns;
+                fields.answerHtml = sanitizeRichHtml(answerNode);
+                fields.answerImages = ansImages;
+              }
+            }
+          }
+        };
+
         const parseCurrentQuestion = (fallbackNumber) => {
           const panel = findQuestionPanel();
           if (!panel) {
@@ -803,6 +1455,7 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
             const fields = { number };
             const remark = panel.querySelector('.problem-remark');
             if (remark) readChoiceReview(panel, remark, fields);
+            readFillBlankReview(panel, remark, fields);
             const mine = panel.querySelector('.my-answer-content');
             if (mine) {
               fields.myAnswer = readVisibleText(mine);
@@ -830,8 +1483,15 @@ async function runYuketangAiExerciseExtractorInAllFrames(tabId, readHomeworkSect
           const options = extractOptions(panel);
           const answer = extractAnswer(panel, options);
           const analysis = extractAnalysis(panel);
+          const inputValues = Array.from(panel.querySelectorAll('input[type="text"], textarea'))
+            .map((el) => cleanText(el.value || el.getAttribute('value') || ''))
+            .filter(Boolean);
+          const formattedInputAnswer = inputValues.length > 1
+            ? inputValues.map((val, idx) => `(${idx + 1}) ${val}`).join(' ')
+            : (inputValues[0] || null);
           const myAnswer = extractLabeledText(panel, '我的答案', '正确答案|参考答案|标准答案|答案解析|解析|本题得分|得分') ||
-            options.filter((option) => option.isChecked).map((option) => `${option.label}. ${option.text}`).join('、') || null;
+            options.filter((option) => option.isChecked).map((option) => `${option.label}. ${option.text}`).join('、') ||
+            formattedInputAnswer || null;
           const type = inferType(title, options, answer);
 
           if (!title && titleImages.length === 0 && options.length === 0 && !answer) {
@@ -1249,37 +1909,155 @@ async function extractYuketangLmsGraphExercise(tabId, url) {
           }
         }
 
+        const resolveMediaUrl = (raw) => {
+          const value = String(raw || '').trim();
+          if (!value) return '';
+          if (value.startsWith('data:image/')) return value;
+          try { return new URL(value, location.href).href; } catch (error) { return ''; }
+        };
+
+        const dedupeImageList = (images) => {
+          const seen = new Set();
+          return (images || []).filter((img) => {
+            if (!img || !img.src || seen.has(img.src)) return false;
+            seen.add(img.src);
+            return true;
+          });
+        };
+
+        const extractPicObjects = (rawPics) => {
+          if (!Array.isArray(rawPics)) return [];
+          return rawPics.map((item) => {
+            const url = typeof item === 'string'
+              ? item
+              : (item?.pic || item?.url || item?.src || item?.thumb || '');
+            const src = resolveMediaUrl(url);
+            return src ? { src, alt: item?.name || '答案图片' } : null;
+          }).filter(Boolean);
+        };
+
+        const parseStructuredAnswer = (raw, isFillBlank = false) => {
+          if (raw === undefined || raw === null || raw === '') {
+            return { text: '', html: '', images: [] };
+          }
+          if (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean') {
+            const rawHtml = String(raw);
+            return {
+              text: htmlToText(rawHtml),
+              html: sanitizeRichHtml(rawHtml),
+              images: extractImages(rawHtml)
+            };
+          }
+          if (Array.isArray(raw)) {
+            if (raw.length === 0) return { text: '', html: '', images: [] };
+            const allPrimitives = raw.every((item) => typeof item === 'string' || typeof item === 'number');
+            if (allPrimitives) {
+              const parts = raw.map((item) => htmlToText(String(item)));
+              const images = dedupeImageList(raw.flatMap((item) => extractImages(String(item))));
+              const joined = isFillBlank && parts.length > 1
+                ? parts.map((p, idx) => `(${idx + 1}) ${p}`).join(' ')
+                : parts.join('、');
+              const html = raw.map((item) => sanitizeRichHtml(String(item))).join(isFillBlank ? '<br>' : '、');
+              return { text: joined, html, images };
+            }
+            const parsedItems = raw.map((item) => parseStructuredAnswer(item, false));
+            const images = dedupeImageList(parsedItems.flatMap((item) => item.images));
+            const texts = parsedItems.map((item) => item.text).filter((t) => t !== '');
+            const text = isFillBlank && texts.length > 1
+              ? texts.map((t, idx) => `(${idx + 1}) ${t}`).join(' ')
+              : texts.join(isFillBlank ? ' / ' : '、');
+            const html = parsedItems.map((item) => item.html).filter(Boolean).join('<br>');
+            return { text, html, images };
+          }
+          if (typeof raw === 'object') {
+            const picImages = dedupeImageList([
+              ...extractPicObjects(raw.pics),
+              ...extractPicObjects(raw.images),
+              ...extractPicObjects(raw.attachments)
+            ]);
+            if (raw.content !== undefined || raw.text !== undefined || raw.value !== undefined) {
+              const inner = parseStructuredAnswer(raw.content ?? raw.text ?? raw.value, isFillBlank);
+              return {
+                text: inner.text,
+                html: inner.html,
+                images: dedupeImageList([...inner.images, ...picImages])
+              };
+            }
+            if (raw.answers !== undefined) {
+              const inner = parseStructuredAnswer(raw.answers, true);
+              return {
+                text: inner.text,
+                html: inner.html,
+                images: dedupeImageList([...inner.images, ...picImages])
+              };
+            }
+            const entries = Object.entries(raw)
+              .filter(([, v]) => v !== undefined && v !== null && v !== '')
+              .sort(([a], [b]) => (Number(a) || 0) - (Number(b) || 0));
+            if (entries.length > 0) {
+              const parts = [];
+              const htmlParts = [];
+              const images = [...picImages];
+              entries.forEach(([key, val], idx) => {
+                const parsed = parseStructuredAnswer(val, false);
+                images.push(...parsed.images);
+                if (parsed.text !== '') {
+                  const label = /^\d+$/.test(key) ? `(${key})` : `(${idx + 1})`;
+                  parts.push(entries.length > 1 ? `${label} ${parsed.text}` : parsed.text);
+                }
+                if (parsed.html) htmlParts.push(parsed.html);
+              });
+              return {
+                text: parts.join(' '),
+                html: htmlParts.join('<br>'),
+                images: dedupeImageList(images)
+              };
+            }
+            return { text: '', html: '', images: picImages };
+          }
+          return { text: '', html: '', images: [] };
+        };
+
         const questions = problems.map((problem, index) => {
           const content = problem.content || {};
           const user = problem.user || {};
           const bodyHtml = content.Body || '';
+          const typeText = content.TypeText || content.Type || '题目';
+          const isFillBlank = /填空/.test(typeText) || Array.isArray(content.Blanks);
           const options = Array.isArray(content.Options) ? content.Options : [];
-          const answer = Array.isArray(user.answer) ? user.answer.join('、') : String(user.answer ?? '');
-          const myAnswer = Array.isArray(user.my_answer) ? user.my_answer.join('、') : String(user.my_answer ?? '');
+          const rawAnswer = (user.answer !== undefined && user.answer !== null && user.answer !== '')
+            ? user.answer
+            : (content.Answer ?? content.Blanks ?? '');
+          const parsedAnswer = parseStructuredAnswer(rawAnswer, isFillBlank);
+          const parsedMyAnswer = parseStructuredAnswer(user.my_answer, isFillBlank);
           const analysisHtml = content.Analysis || content.analysis || '';
+          const titleText = htmlToText(bodyHtml);
+          const titleImages = extractImages(bodyHtml);
 
           return {
             number: index + 1,
-            type: content.TypeText || content.Type || '题目',
-            title: htmlToText(bodyHtml),
+            type: typeText,
+            title: titleText || (titleImages.length > 0 ? '图片题目' : ''),
             titleHtml: sanitizeRichHtml(bodyHtml),
-            titleImages: extractImages(bodyHtml),
+            titleImages,
             options: options.map((option, optionIndex) => {
               const valueHtml = option.value || option.Value || '';
+              const optImages = extractImages(valueHtml);
+              const optText = htmlToText(valueHtml);
               return {
                 label: option.key || option.Key || String.fromCharCode(65 + optionIndex),
-                text: htmlToText(valueHtml),
+                text: optText || (optImages.length > 0 ? '图片选项' : ''),
                 html: sanitizeRichHtml(valueHtml),
-                images: extractImages(valueHtml)
+                images: optImages
               };
             }),
-            myAnswer: htmlToText(myAnswer),
-            myAnswerHtml: sanitizeRichHtml(myAnswer),
-            myAnswerImages: extractImages(myAnswer),
-            correctAnswer: htmlToText(answer),
-            answer: htmlToText(answer),
-            answerHtml: sanitizeRichHtml(answer),
-            answerImages: extractImages(answer),
+            myAnswer: parsedMyAnswer.text,
+            myAnswerHtml: parsedMyAnswer.html,
+            myAnswerImages: parsedMyAnswer.images,
+            correctAnswer: parsedAnswer.text,
+            answer: parsedAnswer.text,
+            answerHtml: parsedAnswer.html,
+            answerImages: parsedAnswer.images,
             analysis: htmlToText(analysisHtml),
             analysisHtml: sanitizeRichHtml(analysisHtml),
             analysisImages: extractImages(analysisHtml),
@@ -1371,7 +2149,53 @@ async function extractYuketangCards(tabId, url) {
         return lines.join('\n');
       }
 
-      const PTYPES = { 0: '单选题', 1: '多选题', 2: '填空题', 3: '主观题', 4: '投票题' };
+      function resolveCardUrl(raw) {
+        const val = String(raw || '').trim();
+        if (!val) return '';
+        try { return new URL(val, location.href).href; } catch (error) { return ''; }
+      }
+
+      function shapeImages(shape) {
+        if (!shape || typeof shape !== 'object') return [];
+        const urls = [];
+        const pushUrl = (u) => {
+          const resolved = resolveCardUrl(u);
+          if (resolved && !urls.includes(resolved)) urls.push(resolved);
+        };
+        for (const key of ['URL', 'Url', 'url', 'Src', 'src', 'ImageURL', 'ImageUrl', 'Pic', 'pic']) {
+          if (typeof shape[key] === 'string') pushUrl(shape[key]);
+        }
+        if (Array.isArray(shape.Images)) {
+          shape.Images.forEach((img) => pushUrl(typeof img === 'string' ? img : (img?.URL || img?.url || img?.src)));
+        }
+        return urls.map((src) => ({ src, alt: '题目图片' }));
+      }
+
+      function formatCardAnswer(raw, isFill) {
+        if (raw === undefined || raw === null || raw === '') return '';
+        if (typeof raw === 'string' || typeof raw === 'number') return String(raw);
+        if (Array.isArray(raw)) {
+          const items = raw.map((item) => formatCardAnswer(item, false)).filter((v) => v !== '');
+          if (isFill && items.length > 1) return items.map((v, i) => `(${i + 1}) ${v}`).join(' ');
+          return items.join('、');
+        }
+        if (typeof raw === 'object') {
+          const entries = Object.entries(raw)
+            .filter(([, v]) => v !== undefined && v !== null && v !== '')
+            .sort(([a], [b]) => (Number(a) || 0) - (Number(b) || 0));
+          return entries
+            .map(([k, v], i) => {
+              const txt = formatCardAnswer(v, false);
+              if (!txt) return '';
+              return entries.length > 1 ? `(${/^\d+$/.test(k) ? k : i + 1}) ${txt}` : txt;
+            })
+            .filter(Boolean)
+            .join(' ');
+        }
+        return '';
+      }
+
+      const PTYPES = { 0: '单选题', 1: '多选题', 2: '填空题', 3: '主观题', 4: '投票题', 5: '判断题' };
 
       try {
         const base = location.origin;
@@ -1389,17 +2213,42 @@ async function extractYuketangCards(tabId, url) {
           .filter(s => s.problem_result?.answer || s.Problem?.ProblemID)
           .map((s, idx) => {
             const pr = s.problem_result ?? {};
-            const answer = String(pr.answer ?? '');
-            const type = PTYPES[pr.problem_type] ?? '题目';
-            const stem = Object.values(s.ProblemBodys ?? {}).map(shapeText).filter(Boolean).join('\n');
+            const type = PTYPES[pr.problem_type ?? s.Problem?.ProblemType] ?? '题目';
+            const isFill = type === '填空题';
+            const answer = formatCardAnswer(pr.answer ?? s.Problem?.Answer ?? s.Problem?.Blanks, isFill);
+            const myAnswer = formatCardAnswer(pr.my_answer, isFill);
+            const bodyValues = Object.values(s.ProblemBodys ?? {});
+            const stem = bodyValues.map(shapeText).filter(Boolean).join('\n');
+            const titleImagesMap = new Map();
+            const addImg = (img) => {
+              if (img?.src && !titleImagesMap.has(img.src)) titleImagesMap.set(img.src, img);
+            };
+            bodyValues.forEach((sh) => shapeImages(sh).forEach(addImg));
+            (s.Shapes ?? []).forEach((sh) => shapeImages(sh).forEach(addImg));
+            if (titleImagesMap.size === 0 && !stem) {
+              const cover = resolveCardUrl(s.Cover || s.Thumbnail || s.Pic);
+              if (cover) addImg({ src: cover, alt: '课件题目图片' });
+            }
+            const titleImages = Array.from(titleImagesMap.values());
             const options = (s.Problem?.Bullets ?? []).map(b => {
               const contents = Array.isArray(b.Contents)
                 ? b.Contents
                 : Object.values(b.Contents ?? {});
               const text = contents.map(c => shapeText(c)).filter(Boolean).join(' ');
-              return { label: b.Label ?? '', text };
+              const images = contents.flatMap(c => shapeImages(c));
+              return { label: b.Label ?? '', text: text || (images.length ? '图片选项' : ''), images };
             });
-            return { number: idx + 1, type, title: stem, options, answer, analysis: '' };
+            return {
+              number: idx + 1,
+              type,
+              title: stem || (titleImages.length ? '图片题目' : ''),
+              titleImages,
+              options,
+              myAnswer,
+              correctAnswer: answer,
+              answer,
+              analysis: ''
+            };
           });
 
         if (questions.length === 0) {
@@ -1507,6 +2356,8 @@ function downloadQuizHTML(data) {
             padding:10px 14px;font-size:13px;margin-top:8px}
   .img-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
   .img-list img,.rich img{max-width:100%;height:auto;border:1px solid #eee;border-radius:6px;background:#fff}
+  .ocr-text{margin-top:8px;padding:8px 10px;background:#f0f7ff;border-left:3px solid #4a90e2;border-radius:4px;font-size:14px;color:#1e293b;white-space:pre-wrap}
+  .ocr-inline{color:#1e293b;white-space:pre-wrap}
   .print-btn{position:fixed;top:16px;right:16px;background:#4a90e2;color:#fff;
              border:none;border-radius:8px;padding:10px 20px;font-size:14px;
              font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2);z-index:999}
@@ -1549,7 +2400,8 @@ function renderHtmlImages(images, className = 'img-list') {
   }
 
   return `<div class="${className}">` + list.map((image) => {
-    const src = escHtml(safeExportUrl(image?.src, true));
+    const raw = image?.dataUrl || image?.src;
+    const src = escHtml(safeExportUrl(raw, true));
     const alt = escHtml(image.alt || '题目图片');
     return src ? `<img src="${src}" alt="${alt}">` : '';
   }).join('') + '</div>';
@@ -1558,6 +2410,11 @@ function renderHtmlImages(images, className = 'img-list') {
 function renderRichContent(html, fallbackText, images) {
   const existing = document.createElement('div');
   existing.innerHTML = html || '';
+  const dataUrlBySrc = new Map(
+    (Array.isArray(images) ? images : [])
+      .filter((img) => img?.src && img?.dataUrl)
+      .map((img) => [img.src, img.dataUrl])
+  );
   existing.querySelectorAll('script, style, noscript, template, iframe, object, embed, form, input, button, meta, link, base').forEach((node) => node.remove());
   existing.querySelectorAll('*').forEach((element) => {
     Array.from(element.attributes).forEach((attribute) => {
@@ -1565,7 +2422,10 @@ function renderRichContent(html, fallbackText, images) {
       if (!['class', 'src', 'href', 'alt', 'title', 'colspan', 'rowspan'].includes(name)) {
         element.removeAttribute(attribute.name);
       } else if (name === 'src' || name === 'href') {
-        const safe = safeExportUrl(attribute.value, name === 'src');
+        const candidate = name === 'src' && dataUrlBySrc.has(attribute.value)
+          ? dataUrlBySrc.get(attribute.value)
+          : attribute.value;
+        const safe = safeExportUrl(candidate, name === 'src');
         if (safe) element.setAttribute(name, safe);
         else element.removeAttribute(name);
       }
@@ -1573,8 +2433,89 @@ function renderRichContent(html, fallbackText, images) {
   });
   const content = html ? `<div class="rich">${existing.innerHTML}</div>` : escHtml(fallbackText ?? '');
   const sources = new Set(Array.from(existing.querySelectorAll('img')).map((image) => image.getAttribute('src')));
-  const extraImages = (Array.isArray(images) ? images : []).filter((image) => image && !sources.has(image.src));
+  const extraImages = (Array.isArray(images) ? images : []).filter((image) => {
+    if (!image) return false;
+    return !sources.has(image.src) && (!image.dataUrl || !sources.has(image.dataUrl));
+  });
   return `${content}${renderHtmlImages(extraImages)}`;
+}
+
+function buildQuizMarkdown(data) {
+  const { title, questions } = data;
+  if (!Array.isArray(questions) || questions.length === 0) {
+    throw new Error('没有可导出的题目');
+  }
+  const hasVal = (v) => v !== undefined && v !== null && v !== '';
+  const mdImages = (images) => (images || [])
+    .map((img) => {
+      const url = safeExportUrl(img?.src, true);
+      if (!url) return '';
+      return `![${(img.alt || '题目图片').replace(/[\[\]]/g, '')}](${url})`;
+    })
+    .filter(Boolean);
+
+  const lines = [`# ${title || '题目导出'}`, '', `共 ${questions.length} 道题`, ''];
+  for (const q of questions) {
+    const scorePart = hasVal(q.score) ? `（得分：${q.score}）` : '';
+    lines.push(`## ${q.number}. [${q.type || '题目'}]${scorePart}`);
+    lines.push('');
+    if (hasVal(q.title)) {
+      lines.push(String(q.title));
+    }
+    const titleImgs = mdImages(q.titleImages);
+    if (titleImgs.length) lines.push('', ...titleImgs);
+
+    if (Array.isArray(q.options) && q.options.length > 0) {
+      lines.push('');
+      for (const opt of q.options) {
+        lines.push(`- **${opt.label}.** ${opt.text ?? ''}`);
+        const optImgs = mdImages(opt.images);
+        if (optImgs.length) lines.push(...optImgs.map((s) => `  ${s}`));
+      }
+    }
+
+    if (Array.isArray(q.optionGroups) && q.optionGroups.length > 0) {
+      for (const group of q.optionGroups) {
+        lines.push('', `**${group.number || ''} 选项**`);
+        for (const opt of group.options || []) {
+          lines.push(`- **${opt.label}.** ${opt.text ?? ''}`);
+        }
+      }
+    }
+
+    if (hasVal(q.myAnswer) || q.myAnswerImages?.length) {
+      lines.push('', `**我的答案：** ${hasVal(q.myAnswer) ? q.myAnswer : ''}`);
+      lines.push(...mdImages(q.myAnswerImages));
+    }
+
+    const answer = hasVal(q.correctAnswer) ? q.correctAnswer : q.answer;
+    if (hasVal(answer) || q.answerImages?.length) {
+      lines.push('', `**正确答案：** ${hasVal(answer) ? answer : ''}`);
+      lines.push(...mdImages(q.answerImages));
+    }
+
+    if (hasVal(q.analysis) || q.analysisImages?.length) {
+      lines.push('', `**解析：** ${hasVal(q.analysis) ? q.analysis : ''}`);
+      lines.push(...mdImages(q.analysisImages));
+    }
+
+    lines.push('', '---', '');
+  }
+  return lines.join('\n');
+}
+
+function downloadQuizMarkdown(data) {
+  const md = buildQuizMarkdown(data);
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), {
+    href: url,
+    download: `${sanitizeFilename(data.title)}_题目.md`
+  });
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 function safeExportUrl(value, image = false) {

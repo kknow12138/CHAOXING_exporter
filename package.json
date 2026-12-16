@@ -1,13 +1,15 @@
 {
   "name": "question-exporter",
-  "version": "1.4.8",
+  "version": "1.5.3",
   "description": "学习通 / 长江雨课堂 / 课堂派 / 智慧树 / 智慧职教题目导出助手 - 浏览器扩展",
   "scripts": {
-    "build": "webpack --mode production",
+    "build": "node scripts/bundle-service-worker.cjs",
+    "build:webpack": "webpack --mode production",
+    "package": "node scripts/package-extension.cjs",
     "dev": "webpack --mode development --watch",
-    "test:static": "node --check lib/typr.js && node --check lib/font-decrypt.js && node --check popup/popup.js && node --check content/parser.js && node --check content/content.js && node --check src/service-worker.js && node --check src/docx-generator.js",
+    "test:static": "node --check lib/typr.js && node --check lib/font-decrypt.js && node --check popup/popup.js && node --check content/parser.js && node --check content/content.js && node --check src/service-worker.js && node --check src/docx-generator.js && node --check src/vision-ocr.js && node --check background/service-worker.js && node --check scripts/package-extension.cjs",
     "test:regression": "node --test tests/*.test.cjs",
-    "test": "npm run test:static && npm run test:regression && npm run build"
+    "test": "npm run build && npm run test:static && npm run test:regression"
   },
   "dependencies": {
     "docx": "^8.5.0",

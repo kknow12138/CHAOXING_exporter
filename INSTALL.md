@@ -2,7 +2,7 @@
 
 ## 首次安装
 
-1. 在 [GitHub Releases](https://github.com/kknow12138/CHAOXING_exporter/releases/latest) 的 Assets 中下载 `chaoxing-exporter-v版本号.zip`，解压到固定目录。Windows 的 `.exe` 是独立的命令行工具。
+1. 在 [GitHub Releases](https://github.com/kknow12138/CHAOXING_exporter/releases/latest) 的 Assets 中下载 `chaoxing-exporter-v版本号.zip`，解压到固定目录。以 `-store.zip` 结尾的文件供商店提交使用。Windows 的 `.exe` 是独立的命令行工具。
 2. Chrome 打开 `chrome://extensions/`，Edge 打开 `edge://extensions/`，启用开发者模式。
 3. 点击「加载已解压的扩展程序」或「加载解压缩的扩展」，选择包含 `manifest.json` 的 `chaoxing-exporter` 文件夹。安装包已包含图标和字体解析库。
 4. 从浏览器工具栏的扩展菜单打开「题目导出助手」。保留解压目录，浏览器会从这里加载文件。
@@ -14,7 +14,7 @@
 ## 导出学习通作业
 
 1. 登录学习通，打开已批改作业的「作业详情」，确认题目和答案已显示。
-2. 打开「题目导出助手」，选择 Word 或 HTML / PDF，点击「学习通」旁的「导出」。
+2. 打开「题目导出助手」，选择 Word、HTML / PDF 或 Markdown，点击「学习通」旁的「导出」。
 3. 核对导出题数与页面题量。需要 PDF 时，打开下载的 HTML 文件，在浏览器打印窗口选择「另存为 PDF」。
 
 ## 常见问题

@@ -1,5 +1,39 @@
 # 更新日志
 
+## v1.5.3 · 2026-12-17（Edge / Chrome 扩展商店提交准备与一键打包）
+
+- 补全 `manifest.json` 顶层 `icons`（16 / 48 / 128px）声明，并将 `web_accessible_resources` 收紧为仅暴露 2 个字体映射 JSON 文件至支持的学习平台域名（移除 `<all_urls>`）。
+- 新增 `npm run package`（`scripts/package-extension.cjs`），自动编译并检查图标声明、资源范围和文件是否齐全，生成仅含 14 个运行文件的商店提交包 `dist/chaoxing-exporter-v1.5.3-store.zip`。
+- 新增中英双语隐私政策 [PRIVACY.md](PRIVACY.md) 及完整 Edge / Chrome 商店提交流程与权限说明文案 [store/STORE_LISTING.md](store/STORE_LISTING.md)。
+
+85 项离线回归测试、脚本语法检查及商店包构建通过。
+
+[用户安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v1.5.3/chaoxing-exporter-v1.5.3.zip) · [商店提交包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v1.5.3/chaoxing-exporter-v1.5.3-store.zip) · [发布说明](https://github.com/kknow12138/CHAOXING_exporter/releases/tag/v1.5.3)
+
+## v1.5.2 · 2026-12-17（本地 Ollama 模型安装指引与 403 智能排错）
+
+- 在「视觉识图」页选择「本地 Ollama」预设或填写 `localhost` / `127.0.0.1` 地址时，自动展开 **本地模型（Ollama）安装指引**，支持 macOS / Windows 切换与一键复制安装命令、模型拉取命令（`qwen2.5vl:7b` / `qwen2.5vl:3b`）及 `OLLAMA_ORIGINS="*"` 跨域配置命令。
+- 优化本地 Ollama 403 / 连接失败时的错误提示，直接给出 `OLLAMA_ORIGINS="*"` 修复指引；「使用指南」FAQ 同步补充本地模型接入说明。
+
+验证结果：85 项离线回归测试、脚本语法检查及 `background/service-worker.js` 打包验证全部通过。
+
+## v1.5.1 · 2026-12-17（视觉模型列表动态拉取）
+
+- 视觉大模型配置新增「拉取模型」按钮，直接从当前配置的 API 源站（标准 OpenAI `/models` 及本地 Ollama `/api/tags` 兜底）实时获取最新可用模型列表。
+- 自动识别并置顶视觉/多模态推荐模型，支持下拉分组选择与「仅看视觉/多模态」一键筛选，同时也保留手动输入任意新模型 ID 的能力。
+
+验证结果：83 项离线回归测试、脚本语法检查及 `background/service-worker.js` 打包验证全部通过。
+
+## v1.5.0 · 2026-12-17（全平台填空与图片题增强 · 视觉大模型识图 · 界面升级）
+
+- **全平台填空题增强**：学习通、雨课堂（AI 学习空间、习题集、考试结果页）、课堂派、智慧树与智慧职教统一保留题干填空空位（`____`），多空答案自动编号防粘连；修复雨课堂填空题嵌套对象/数组答案导出异常的问题。
+- **全平台图片类题目支持**：放宽纯图片题干/纯图片选项的候选过滤门槛，补齐课堂派、智慧树、雨课堂习题集与智慧职教各区域图片抓取；支持 `blob:` 与背景图提取，并在导出前预内联为 PNG/JPEG，解决防盗链与 Word 无法显示 WebP/SVG 图片的问题。
+- **新增视觉大模型 API 图片转文字（OCR）**：兼容任意 OpenAI Vision 接口（内置 OpenAI、通义千问、Gemini、智谱、硅基流动与本地 Ollama 预设），支持识别试卷文字与数学/物理/化学公式（LaTeX）；支持自动图片去重、并发识别、实时进度提示，以及「识别文字 + 保留原图」和「仅保留识别文字（失败自动留原图）」两种策略。
+- **新增 Markdown（`.md`）导出**：与 Word（支持多行换行与并发图片预加载）、HTML/PDF（优先离线内联图片）并列，方便导入 Obsidian / Notion / Anki 复习。
+- **弹窗界面全面升级与新增使用指南**：升级为深色品牌顶栏 + 三标签导航（「题目导出」「视觉识图」「使用指南」），新增当前页面平台自动识别高亮、分段式格式选择器、滑动识图开关、API Key 显隐切换以及内置快速上手与常见问题解答。
+
+验证结果：81 项离线回归测试、脚本语法检查及 `background/service-worker.js` 打包验证全部通过。
+
 ## v1.4.8 · 2026-12-14（雨课堂分页作业导出）
 
 - 支持雨课堂学习空间中已提交、每页只显示一道题的单选、多选和判断题。扩展自动切换题号，读取可查看的解析，结束后回到原题。

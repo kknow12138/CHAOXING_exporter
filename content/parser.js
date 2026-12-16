@@ -764,12 +764,13 @@ class QuestionExportParser {
   }
 
   isQuestionCandidate(element) {
-    if (!element || !element.innerText) {
+    if (!element) {
       return false;
     }
 
     const text = this.cleanText(this.extractReadableText(element));
-    if (text.length < 8) {
+    const hasImages = this.extractImagesFromNode(element).length > 0;
+    if (text.length < 8 && !hasImages) {
       return false;
     }
 
@@ -818,6 +819,14 @@ class QuestionExportParser {
       score += Math.min(interactiveCount, 3);
     }
 
+    if (element.querySelector('.mark_fill, .fill-blank, .blank-item, [class*="fillBlank"], [class*="fill-blank"]')) {
+      score += 2;
+    }
+
+    if (this.extractImagesFromNode(element).length > 0) {
+      score += 2;
+    }
+
     if (plainText.length >= 20) {
       score += 1;
     }
@@ -845,16 +854,19 @@ class QuestionExportParser {
   }
 
   isQuestionCandidateLite(element) {
-    if (!element || !element.innerText) {
+    if (!element) {
       return false;
     }
 
     const text = this.cleanText(this.extractReadableText(element));
-    if (text.length < 8) {
+    const hasImages = this.extractImagesFromNode(element).length > 0;
+    if (text.length < 8 && !hasImages) {
       return false;
     }
 
-    return this.estimateOptionCount(element) >= 2 || this.hasQuestionTypeKeyword(text);
+    return this.estimateOptionCount(element) >= 2 ||
+      this.hasQuestionTypeKeyword(text) ||
+      (hasImages && Boolean(element.querySelector('input, textarea, [role="radio"], [role="checkbox"], .mark_answer, .mark_fill')));
   }
 
   findQuestionsByInteractiveElements() {
@@ -929,8 +941,9 @@ class QuestionExportParser {
     const number = Number(header.match(/^\d+/)?.[0]) || index + 1;
     const type = header.match(/【([^】]+)】/)?.[1].trim();
     const stem = element.querySelector('.seeTitle .htmlP');
-    const title = this.extractReadableText(stem);
     const titleImages = this.extractImagesFromNode(stem);
+    const rawTitle = this.extractReadableText(stem, { preserveBlanks: true });
+    const title = rawTitle || (titleImages.length > 0 ? '图片题目' : '');
     if (!title && !titleImages.length) {
       const error = new Error('第' + number + '题未能读取题干，请确认题目完整显示后重试导出');
       error.code = 'QUESTION_STEM_MISSING';
@@ -949,11 +962,13 @@ class QuestionExportParser {
       }
       return {
         label: label?.toUpperCase() || String.fromCharCode(65 + i),
-        text, images,
+        text: text || (images.length ? '图片选项' : ''),
+        images,
         isChecked: row.matches('.is-checked, [aria-checked="true"]') || Boolean(row.querySelector('input:checked, .is-checked'))
       };
     });
-    if ((/选择题|单选|多选|判断/.test(type) || element.querySelector('.optionList')) && options.length < 2) {
+    const isChoiceType = /选择题|单选|多选|判断/.test(type || '') || Boolean(element.querySelector('.optionList .el-radio, .optionList .el-checkbox'));
+    if ((isChoiceType || element.querySelector('.optionList')) && options.length < 2 && !/填空|简答|主观|问答|论述|名词解释/.test(type || '')) {
       throw new Error('第' + number + '题未能读取完整选项，请确认作业已加载完成后重试');
     }
 
@@ -965,16 +980,45 @@ class QuestionExportParser {
     };
     const answerNode = visibleField('.answerDet .answer');
     const analysisNode = visibleField('.answerDet .analysis');
-    const correctAnswer = this.extractReadableText(answerNode) || null;
+    const rawCorrectAnswer = this.extractBlankGroupText(answerNode) || this.extractReadableText(answerNode) || null;
+    const correctAnswer = rawCorrectAnswer;
     const labels = (correctAnswer || '').toUpperCase().replace(/[\s、,，;；]+/g, '');
     const analysis = this.extractReadableText(analysisNode).replace(/^(?:答案)?解析\s*[:：]\s*/, '');
     const score = this.extractReadableText(element.querySelector('.titleBox .seeTitle + div')).match(/^(\d+(?:\.\d+)?)\s*分$/);
+    const resolvedType = type || this.inferQuestionType({ title, options }, element);
+    const isWritten = !isChoiceType && (options.length === 0 || this.isChaoxingWrittenQuestionType(resolvedType));
+
+    let myAnswer = options.filter(option => option.isChecked).map(option => option.label).join('、') || null;
+    let myAnswerImages = [];
+    if (isWritten) {
+      const myAnswerNode = element.querySelector('.myAnswer, .stuAnswer, .studentAnswer, .userAnswer, .my-answer, .answerContent, .fillAnswer, .blankList');
+      if (myAnswerNode && !myAnswerNode.closest('.answerDet')) {
+        myAnswer = this.extractBlankGroupText(myAnswerNode) ||
+          this.extractReadableText(myAnswerNode).replace(/^(?:我的答案|学生答案|作答内容)[:：]?\s*/, '') ||
+          null;
+        myAnswerImages = this.extractImagesFromNode(myAnswerNode);
+      }
+      if (!myAnswer) {
+        const clone = this.cloneForExtraction(element);
+        clone.querySelectorAll('.answerDet, .titleBox, .seeTitle').forEach((n) => n.remove());
+        const inputBlanks = this.extractInputBlanks(clone);
+        myAnswer = this.formatBlankList(inputBlanks) || this.extractMyAnswer(clone);
+        if (myAnswerImages.length === 0) {
+          myAnswerImages = this.extractImagesFromNode(clone);
+        }
+      }
+    }
+
     return {
-      number, type: type || this.inferQuestionType({ title, options }, element),
+      number,
+      type: resolvedType,
       title, titleImages, options,
-      myAnswer: options.filter(option => option.isChecked).map(option => option.label).join('、') || null,
+      myAnswer,
+      myAnswerImages,
       correctAnswer,
-      correctLabels: /^[A-Z]+$/.test(labels) ? options.map(option => option.label).filter(label => labels.includes(label)) : [],
+      correctLabels: /^[A-Z]+$/.test(labels) && options.length > 0
+        ? options.map(option => option.label).filter(label => labels.includes(label))
+        : [],
       answerImages: this.extractImagesFromNode(answerNode),
       analysis: analysis && analysis !== '暂无解析' ? analysis : null,
       analysisImages: this.extractImagesFromNode(analysisNode),
@@ -987,9 +1031,11 @@ class QuestionExportParser {
     const heading = header.match(/^(\d+)\s*[.．、]\s*([^\s(（]+)/);
     const number = heading ? Number(heading[1]) : index + 1;
     const body = element.querySelector(':scope > .item-body');
-    const stem = body?.querySelector(':scope > h4');
-    const title = this.extractReadableText(stem);
+    const stem = body?.querySelector(':scope > h4') ||
+      body?.querySelector(':scope > .problem-body, :scope > .item-body-title, :scope > p');
     const titleImages = this.extractImagesFromNode(stem);
+    const rawTitle = this.extractReadableText(stem, { preserveBlanks: true });
+    const title = rawTitle || (titleImages.length > 0 ? '图片题目' : '');
     if (!title && titleImages.length === 0) {
       const error = new Error(`第${number}题未能读取题干，请确认题目完整显示后重试导出`);
       error.code = 'QUESTION_STEM_MISSING';
@@ -1000,20 +1046,42 @@ class QuestionExportParser {
     const options = Array.from(rows, (row, optionIndex) => {
       const label = this.extractReadableText(row.querySelector('.radioInput, .checkboxInput'));
       const content = row.querySelector('.radioText, .checkboxText');
+      const images = this.extractImagesFromNode(content);
+      const text = this.extractReadableText(content);
       return {
         label: label || String.fromCharCode(65 + optionIndex),
-        text: this.extractReadableText(content),
-        images: this.extractImagesFromNode(content),
+        text: text || (images.length ? '图片选项' : ''),
+        images,
         isChecked: Boolean(row.querySelector('[aria-checked="true"], input:checked, label.is-checked'))
       };
     });
 
     const footer = element.querySelector('.item-footer');
     const grading = footer?.getClientRects().length ? footer : null;
-    const correctAnswer = grading ? this.extractCorrectAnswer(grading) : null;
-    const myAnswer = options.length > 0
-      ? options.filter((option) => option.isChecked).map((option) => option.label).join('、') || null
-      : (grading && this.extractMyAnswer(grading)) || this.extractMyAnswer(body);
+    const correctAnswer = grading
+      ? (this.extractBlankGroupText(grading.querySelector('.correct-answer, .right-answer, .standard-answer, [class*="correct"], [class*="right-answer"]')) ||
+          this.extractCorrectAnswer(grading))
+      : null;
+
+    let myAnswer = null;
+    let myAnswerImages = grading ? this.extractSectionImages(grading, 'mine') : [];
+    if (options.length > 0) {
+      myAnswer = options.filter((option) => option.isChecked).map((option) => option.label).join('、') || null;
+    } else {
+      const blankNodes = Array.from(body.querySelectorAll('.blank-item, .fill-blank-item, .blank-answer, .my-answer-content, .subject-edit-container'));
+      const blankTexts = blankNodes
+        .map((n) => this.cleanText(this.extractReadableText(n)).replace(/^(?:我的答案|作答)[:：]?\s*/, ''))
+        .filter(Boolean);
+      const inputBlanks = this.extractInputBlanks(body);
+      myAnswer = (grading && this.extractMyAnswer(grading)) ||
+        this.formatBlankList(blankTexts) ||
+        this.formatBlankList(inputBlanks) ||
+        this.extractMyAnswer(body);
+      if (myAnswerImages.length === 0) {
+        const mineNode = body.querySelector('.my-answer-content, .subject-edit-container, .blank-answer, .my-answer');
+        if (mineNode) myAnswerImages = this.extractImagesFromNode(mineNode);
+      }
+    }
 
     return {
       number,
@@ -1025,7 +1093,7 @@ class QuestionExportParser {
       correctAnswer,
       analysis: grading ? this.extractAnalysis(grading) : null,
       score: grading ? this.extractScore(grading) : null,
-      myAnswerImages: grading ? this.extractSectionImages(grading, 'mine') : [],
+      myAnswerImages,
       answerImages: grading ? this.extractSectionImages(grading, 'answer') : [],
       analysisImages: grading ? this.extractSectionImages(grading, 'analysis') : []
     };
@@ -1130,7 +1198,7 @@ class QuestionExportParser {
   extractChaoxingTitle(element) {
     const titleElement = this.findChaoxingTitleElement(element);
     if (titleElement) {
-      const rawText = this.extractReadableText(titleElement);
+      const rawText = this.extractReadableText(titleElement, { preserveBlanks: true });
       const text = this.cleanChaoxingTitleText(rawText);
       if (text && !this.isQuestionTypeOnlyText(text)) {
         return text;
@@ -1664,7 +1732,7 @@ class QuestionExportParser {
           .filter(Boolean);
 
         if (parts.length > 0) {
-          return parts.join(' ');
+          return this.formatBlankList(parts);
         }
       }
     }
@@ -1889,19 +1957,24 @@ class QuestionExportParser {
 
   parseKetangpaiQuestion(questionElement, index) {
     const title = this.extractKetangpaiTitle(questionElement);
+    const titleImages = this.extractKetangpaiTitleImages(questionElement);
     const typeHint = this.inferKetangpaiQuestionType(questionElement, { title, options: [], answer: null });
-    const isFillIn = typeHint === '填空题' || typeHint === '简答题' || typeHint === '名词解释';
+    const isFillIn = typeHint === '填空题' || typeHint === '简答题' || typeHint === '名词解释' || typeHint === '论述题';
 
     const question = {
       number: index + 1,
-      title,
+      title: title === '未找到题目' && titleImages.length > 0 ? '图片题目' : title,
+      titleImages,
       options: isFillIn ? [] : this.extractKetangpaiOptions(questionElement),
       myAnswer: this.extractMyAnswer(questionElement),
-      correctAnswer: isFillIn ? this.extractCorrectAnswer(questionElement) : null,
+      correctAnswer: isFillIn ? (this.extractKetangpaiAnswer(questionElement) || this.extractCorrectAnswer(questionElement)) : null,
       answer: isFillIn
-        ? this.extractFillInAnswer(questionElement)
+        ? (this.extractKetangpaiAnswer(questionElement) || this.extractFillInAnswer(questionElement))
         : this.extractKetangpaiAnswer(questionElement),
       analysis: this.extractAnalysis(questionElement),
+      myAnswerImages: this.extractSectionImages(questionElement, 'mine'),
+      answerImages: this.extractSectionImages(questionElement, 'answer'),
+      analysisImages: this.extractSectionImages(questionElement, 'analysis'),
       score: this.extractScore(questionElement),
       type: null
     };
@@ -1912,6 +1985,7 @@ class QuestionExportParser {
 
   parseZhihuishuQuestion(questionElement, index) {
     const title = this.extractZhihuishuTitle(questionElement);
+    const titleImages = this.extractZhihuishuTitleImages(questionElement);
     const type = this.extractZhihuishuType(questionElement);
     const isFillIn = type === '填空题' || type === '简答题' || type === '名词解释' || type === '论述题';
 
@@ -1935,12 +2009,16 @@ class QuestionExportParser {
 
     return {
       number: index + 1,
-      title,
+      title: (!title || title === '未找到题目') && titleImages.length > 0 ? '图片题目' : title,
+      titleImages,
       options,
       myAnswer: this.extractMyAnswer(questionElement),
       correctAnswer: isFillIn ? this.extractCorrectAnswer(questionElement) : null,
       answer,
       analysis: this.extractAnalysis(questionElement),
+      myAnswerImages: this.extractSectionImages(questionElement, 'mine'),
+      answerImages: this.extractSectionImages(questionElement, 'answer'),
+      analysisImages: this.extractSectionImages(questionElement, 'analysis'),
       score: this.extractScore(questionElement),
       type: type || this.inferQuestionType({ title, options, answer }, questionElement)
     };
@@ -1964,7 +2042,9 @@ class QuestionExportParser {
                    element.querySelector('.question-content') ||
                    element.querySelector('.question-stem');
     if (descEl) {
-      return this.cleanZhihuishuTitleText(this.extractReadableText(descEl));
+      const text = this.cleanZhihuishuTitleText(this.extractReadableText(descEl, { preserveBlanks: true }));
+      if (text) return text;
+      if (this.extractImagesFromNode(descEl).length > 0) return '图片题目';
     }
 
     const clone = this.cloneForExtraction(element);
@@ -1980,8 +2060,19 @@ class QuestionExportParser {
       clone.querySelectorAll(selector).forEach((node) => node.remove());
     });
 
-    const text = this.cleanZhihuishuTitleText(this.extractReadableText(clone));
+    const text = this.cleanZhihuishuTitleText(this.extractReadableText(clone, { preserveBlanks: true }));
     return text || this.extractTitle(element);
+  }
+
+  extractZhihuishuTitleImages(element) {
+    const descEl = element.querySelector('.subject_describe') ||
+                   element.querySelector('.question-title') ||
+                   element.querySelector('.question-content') ||
+                   element.querySelector('.question-stem');
+    if (descEl) {
+      return this.extractImagesFromNode(descEl);
+    }
+    return this.extractTitleImages(element);
   }
 
   extractZhihuishuType(element) {
@@ -2080,7 +2171,32 @@ class QuestionExportParser {
   }
 
   isZhihuishuOptionNode(node) {
+    if (!node || /^(UL|OL)$/i.test(node.tagName || '')) {
+      return false;
+    }
+
+    const childOptionCount = Array.from(node.children || [])
+      .filter((child) => {
+        const childText = this.cleanText(this.extractReadableText(child));
+        return this.isOptionLikeText(childText) ||
+          (/^[A-H][.．、:：)]?$/i.test(childText) && this.extractImagesFromNode(child).length > 0);
+      })
+      .length;
+    if (childOptionCount > 1) {
+      return false;
+    }
+
     const text = this.cleanText(this.extractReadableText(node));
+    const hasImage = this.extractImagesFromNode(node).length > 0;
+    if (hasImage && (
+      this.isOptionLikeText(text) ||
+      /^[A-H][.．、:：)]?$/i.test(text) ||
+      node.querySelector('input, [role="radio"], [role="checkbox"]') ||
+      node.matches('.subject_node, .option-item, .answer-option, .question-option, .choice-item, li, label')
+    )) {
+      return true;
+    }
+
     if (!this.isOptionLikeText(text) || text.length > 220) {
       return false;
     }
@@ -2089,11 +2205,7 @@ class QuestionExportParser {
       return false;
     }
 
-    const childOptionCount = Array.from(node.children || [])
-      .filter((child) => this.isOptionLikeText(this.cleanText(this.extractReadableText(child))))
-      .length;
-
-    return childOptionCount <= 1;
+    return true;
   }
 
   buildZhihuishuOptions(optionElements) {
@@ -2103,17 +2215,22 @@ class QuestionExportParser {
     optionElements.forEach((optionElement, index) => {
       const rawText = this.cleanText(this.extractReadableText(optionElement));
       const parsed = this.parseOptionText(rawText);
+      const images = this.extractImagesFromNode(optionElement);
       const label = parsed.label || String.fromCharCode(65 + index);
-      const dedupeKey = `${label}-${parsed.text}`;
+      const text = images.length > 0 && parsed.label && parsed.text === parsed.label
+        ? '图片选项'
+        : (parsed.text || (images.length > 0 ? '图片选项' : ''));
+      const dedupeKey = `${label}-${text}-${images.map((image) => image.src).join('|')}`;
 
-      if (!parsed.text || seen.has(dedupeKey)) {
+      if ((!text && images.length === 0) || seen.has(dedupeKey)) {
         return;
       }
 
       seen.add(dedupeKey);
       options.push({
         label,
-        text: parsed.text,
+        text,
+        images,
         isChecked: this.isZhihuishuOptionChecked(optionElement)
       });
     });
@@ -2282,19 +2399,31 @@ class QuestionExportParser {
     const titleElement = component.querySelector('.content-box');
 
     if (titleElement) {
-      const text = this.cleanTitleText(this.extractReadableText(titleElement));
+      const text = this.cleanTitleText(this.extractReadableText(titleElement, { preserveBlanks: true }));
       if (text) {
         return text;
       }
+      if (this.extractImagesFromNode(titleElement).length > 0) {
+        return '图片题目';
+      }
     }
 
-    const fullText = this.cleanText(this.extractReadableText(component));
+    const fullText = this.cleanText(this.extractReadableText(component, { preserveBlanks: true }));
     const withoutPrefix = fullText.replace(/^\d+[\.\s、:：)]*\s*(名词解释|单选题|多选题|判断题|填空题|简答题|主观题)?\s*（?[\d.]+分）?\s*难度[:：]\S+\s*/i, '');
     const title = withoutPrefix
       .replace(/\s*(我的答案|未作答|参考答案|试题解析).*$/i, '')
       .trim();
 
-    return title || '未找到题目';
+    return title || (this.extractKetangpaiTitleImages(element).length > 0 ? '图片题目' : '未找到题目');
+  }
+
+  extractKetangpaiTitleImages(element) {
+    const component = this.getKetangpaiTypeComponent(element);
+    const titleElement = component.querySelector('.content-box');
+    if (titleElement) {
+      return this.extractImagesFromNode(titleElement);
+    }
+    return this.extractTitleImages(component);
   }
 
   extractKetangpaiOptions(element) {
@@ -2305,7 +2434,7 @@ class QuestionExportParser {
       '.Judge-content .el-radio__label, ' +
       '.choice .radio-title, ' +
       '.radio-title'
-    )).filter((node) => this.cleanText(this.extractReadableText(node)));
+    )).filter((node) => this.cleanText(this.extractReadableText(node)) || this.extractImagesFromNode(node).length > 0);
 
     if (optionElements.length >= 2) {
       return this.buildOptions(optionElements);
@@ -2319,7 +2448,8 @@ class QuestionExportParser {
     const answerElement = component.querySelector('.answer-correct-type');
 
     if (answerElement) {
-      const text = this.cleanKetangpaiAnswerText(this.extractReadableText(answerElement));
+      const groupText = this.extractBlankGroupText(answerElement);
+      const text = this.cleanKetangpaiAnswerText(groupText || this.extractReadableText(answerElement));
       if (text) {
         return text;
       }
@@ -2327,7 +2457,7 @@ class QuestionExportParser {
 
     const referenceElements = Array.from(component.querySelectorAll('.DocumentTitle-reference'));
     const referenceAnswer = referenceElements
-      .map((node) => this.cleanKetangpaiAnswerText(this.extractReadableText(node)))
+      .map((node) => this.cleanKetangpaiAnswerText(this.extractBlankGroupText(node) || this.extractReadableText(node)))
       .find((text) => text && text !== '我的答案');
 
     if (referenceAnswer) {
@@ -2355,6 +2485,14 @@ class QuestionExportParser {
 
     if (/DocumentTitle|名词解释/.test(className) || /名词解释/.test(fullText)) {
       return '名词解释';
+    }
+
+    if (/FillBlank|Completion|Blank|填空题/i.test(className) || /填空题/.test(fullText)) {
+      return '填空题';
+    }
+
+    if (/ShortAnswer|Subjective|简答题|主观题|问答题/i.test(className) || /简答题|主观题|问答题/.test(fullText)) {
+      return '简答题';
     }
 
     if (/Multiplechoice|多选题/i.test(className) || /多选题/.test(fullText)) {
@@ -2401,15 +2539,21 @@ class QuestionExportParser {
     for (const selector of this.selectors.questionTitle) {
       const titleElement = element.querySelector(selector);
       if (titleElement) {
-        const text = this.cleanTitleText(this.extractReadableText(titleElement));
+        const text = this.cleanTitleText(this.extractReadableText(titleElement, { preserveBlanks: true }));
         if (text && !this.isQuestionTypeOnlyText(text)) {
           return text;
+        }
+        if (this.extractImagesFromNode(titleElement).length > 0) {
+          return '图片题目';
         }
       }
     }
 
     const candidate = this.extractTitleFromText(element);
-    return candidate || '未找到题目';
+    if (candidate) {
+      return candidate;
+    }
+    return this.extractTitleImages(element).length > 0 ? '图片题目' : '未找到题目';
   }
 
   extractTitleFromText(element) {
@@ -2417,8 +2561,6 @@ class QuestionExportParser {
     const noiseSelectors = [
       ...this.selectors.options,
       ...this.selectors.answerBox,
-      'input',
-      'textarea',
       'button',
       'script',
       'style'
@@ -2429,14 +2571,14 @@ class QuestionExportParser {
     });
 
     const texts = Array.from(clone.querySelectorAll('*'))
-      .map((node) => this.cleanTitleText(this.extractReadableText(node)))
+      .map((node) => this.cleanTitleText(this.extractReadableText(node, { preserveBlanks: true })))
       .filter((text) => text && text.length >= 6 && !this.isOptionLikeText(text));
 
     if (texts.length > 0) {
       return texts.sort((a, b) => b.length - a.length)[0];
     }
 
-    return this.cleanTitleText(this.extractReadableText(clone));
+    return this.cleanTitleText(this.extractReadableText(clone, { preserveBlanks: true }));
   }
 
   extractOptions(element) {
@@ -2458,7 +2600,20 @@ class QuestionExportParser {
   }
 
   isUsefulOptionNode(node) {
+    if (!node || /^(UL|OL)$/i.test(node.tagName || '')) {
+      return false;
+    }
     const text = this.cleanText(this.extractReadableText(node));
+    const hasImage = this.extractImagesFromNode(node).length > 0;
+    if (hasImage && (
+      this.isOptionLikeText(text) ||
+      /^[A-H][.．、:：)]?$/i.test(text) ||
+      node.querySelector('input, [role="radio"], [role="checkbox"]') ||
+      node.matches('li, label, .option-item, .choice-item, .answer-option, .question-option')
+    )) {
+      return true;
+    }
+
     if (!text) {
       return false;
     }
@@ -2608,10 +2763,46 @@ class QuestionExportParser {
     }
 
     // Fall back to input/textarea values
-    const inputs = Array.from(element.querySelectorAll('input[type="text"], input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]), textarea'));
-    const inputValues = inputs.map((input) => this.cleanText(input.value || '')).filter(Boolean);
-    if (inputValues.length > 0) return inputValues.join(' / ');
+    const inputValues = this.extractInputBlanks(element);
+    if (inputValues.length > 0) return this.formatBlankList(inputValues);
 
+    return null;
+  }
+
+  formatBlankList(parts) {
+    const cleaned = (parts || [])
+      .map((item) => this.cleanText(item))
+      .filter((item) => item !== '');
+    if (cleaned.length === 0) return null;
+    if (cleaned.length === 1) return cleaned[0];
+    const hasNumbers = cleaned.every((item) => /^(?:[(（]\d+[)）]|第\s*\d+\s*空|\d+[.．、:：])/.test(item));
+    return hasNumbers
+      ? cleaned.join(' ')
+      : cleaned.map((item, idx) => `(${idx + 1}) ${item}`).join(' ');
+  }
+
+  extractInputBlanks(scope) {
+    if (!scope || !scope.querySelectorAll) return [];
+    const inputs = Array.from(scope.querySelectorAll('input[type="text"], input:not([type]), input[type="number"], input[type="search"], textarea'))
+      .filter((el) => {
+        const t = (el.getAttribute('type') || '').toLowerCase();
+        return !['radio', 'checkbox', 'hidden', 'button', 'submit', 'reset', 'file'].includes(t);
+      });
+    return inputs
+      .map((input) => this.cleanText(input.value || input.getAttribute('value') || input.textContent || ''))
+      .filter(Boolean);
+  }
+
+  extractBlankGroupText(container) {
+    if (!container || !container.querySelectorAll) return null;
+    const rawNodes = Array.from(container.querySelectorAll('dd, li, .blank-item, .fill-item, .answer-item'));
+    const itemNodes = rawNodes.filter((node) => !rawNodes.some((other) => other !== node && other.contains(node)));
+    if (itemNodes.length >= 2) {
+      const parts = itemNodes
+        .map((node) => this.cleanText(this.extractReadableText(node)))
+        .filter(Boolean);
+      return this.formatBlankList(parts);
+    }
     return null;
   }
 
@@ -2675,9 +2866,8 @@ class QuestionExportParser {
     if (correctAnswer) return correctAnswer;
 
     // Fall back to input/textarea values
-    const inputs = Array.from(element.querySelectorAll('input[type="text"], input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]), textarea'));
-    const inputValues = inputs.map((input) => this.cleanText(input.value || '')).filter(Boolean);
-    if (inputValues.length > 0) return inputValues.join(' / ');
+    const inputValues = this.extractInputBlanks(element);
+    if (inputValues.length > 0) return this.formatBlankList(inputValues);
 
     return null;
   }
@@ -2806,7 +2996,8 @@ class QuestionExportParser {
       : node.cloneNode(true);
   }
 
-  extractReadableText(node) {
+  extractReadableText(node, options = {}) {
+    const { preserveBlanks = false } = options;
     const blockTags = new Set([
       'DIV', 'P', 'LI', 'UL', 'OL', 'DL', 'DT', 'DD', 'SECTION', 'ARTICLE',
       'HEADER', 'FOOTER', 'TABLE', 'TR', 'TD', 'TH', 'H1', 'H2', 'H3', 'H4',
@@ -2842,7 +3033,19 @@ class QuestionExportParser {
       }
 
       if (tagName === 'INPUT' || tagName === 'TEXTAREA') {
+        const inputType = (current.getAttribute('type') || '').toLowerCase();
+        if (preserveBlanks && !['radio', 'checkbox', 'hidden', 'button', 'submit', 'reset'].includes(inputType)) {
+          return ' ____ ';
+        }
         return current.value || current.getAttribute('value') || current.textContent || '';
+      }
+
+      if (preserveBlanks && (
+        (tagName === 'U' && !this.cleanText(current.textContent || '').replace(/_/g, '')) ||
+        (current.matches?.('.blank, .fill-blank, .blank-line, .blank-input, [class*="blank-space"], [class*="fill-blank-line"]') &&
+          !this.cleanText(current.textContent || '').replace(/_/g, ''))
+      )) {
+        return ' ____ ';
       }
 
       if (tagName === 'SELECT') {
@@ -2912,16 +3115,33 @@ class QuestionExportParser {
       })
       .filter(Boolean);
 
+    const bgNodes = node.matches?.('[style*="background"]')
+      ? [node]
+      : Array.from(node.querySelectorAll('[style*="background-image"], [style*="background:"]'));
+    for (const bgNode of bgNodes) {
+      const styleAttr = bgNode.getAttribute('style') || '';
+      const match = styleAttr.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/i);
+      if (!match) continue;
+      const src = this.resolveImageSrc(match[1]);
+      if (!src || this.isNoiseImage(bgNode, src)) continue;
+      images.push({
+        src,
+        alt: this.cleanText(bgNode.getAttribute('aria-label') || bgNode.getAttribute('title') || ''),
+        width: this.getImageDimension(bgNode, 'width'),
+        height: this.getImageDimension(bgNode, 'height')
+      });
+    }
+
     return this.dedupeImages(images);
   }
 
   resolveImageSrc(src) {
     const normalized = String(src || '').trim();
-    if (!normalized || normalized.startsWith('blob:')) {
+    if (!normalized) {
       return '';
     }
 
-    if (normalized.startsWith('data:image/')) {
+    if (normalized.startsWith('data:image/') || normalized.startsWith('blob:')) {
       return normalized;
     }
 
