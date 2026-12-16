@@ -631,13 +631,12 @@ export async function processQuestionsWithVisionOcr(data, config, options = {}) 
   if (uniqueTasks.length === 0) {
     return {
       data,
-      stats: { total: 0, unique: 0, succeeded: 0, failed: 0, errors: [] }
+      stats: { total: 0, unique: 0, succeeded: 0, failed: 0 }
     };
   }
 
   const ocrByKey = new Map();
   const dataUrlByKey = new Map();
-  const errors = [];
   let done = 0;
   let succeeded = 0;
   let failed = 0;
@@ -663,9 +662,9 @@ export async function processQuestionsWithVisionOcr(data, config, options = {}) 
         } else {
           failed += 1;
         }
-      } catch (error) {
+      } catch {
+        // 统计会写入本机导出记录，不能包含图片地址、图片数据或接口响应。
         failed += 1;
-        errors.push({ src: task.key, message: error?.message || String(error) });
       } finally {
         done += 1;
         onProgress({ done, total: uniqueTasks.length, succeeded, failed });
@@ -695,6 +694,6 @@ export async function processQuestionsWithVisionOcr(data, config, options = {}) 
       questions: enrichedQuestions,
       ocrStats: { total: allEntries.length, unique: uniqueTasks.length, succeeded, failed }
     },
-    stats: { total: allEntries.length, unique: uniqueTasks.length, succeeded, failed, errors }
+    stats: { total: allEntries.length, unique: uniqueTasks.length, succeeded, failed }
   };
 }

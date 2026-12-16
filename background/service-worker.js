@@ -20757,13 +20757,12 @@ async function processQuestionsWithVisionOcr(data, config, options = {}) {
   if (uniqueTasks.length === 0) {
     return {
       data,
-      stats: { total: 0, unique: 0, succeeded: 0, failed: 0, errors: [] }
+      stats: { total: 0, unique: 0, succeeded: 0, failed: 0 }
     };
   }
 
   const ocrByKey = new Map();
   const dataUrlByKey = new Map();
-  const errors = [];
   let done = 0;
   let succeeded = 0;
   let failed = 0;
@@ -20789,9 +20788,9 @@ async function processQuestionsWithVisionOcr(data, config, options = {}) {
         } else {
           failed += 1;
         }
-      } catch (error) {
+      } catch {
+        // 统计会写入本机导出记录，不能包含图片地址、图片数据或接口响应。
         failed += 1;
-        errors.push({ src: task.key, message: error?.message || String(error) });
       } finally {
         done += 1;
         onProgress({ done, total: uniqueTasks.length, succeeded, failed });
@@ -20821,7 +20820,7 @@ async function processQuestionsWithVisionOcr(data, config, options = {}) {
       questions: enrichedQuestions,
       ocrStats: { total: allEntries.length, unique: uniqueTasks.length, succeeded, failed }
     },
-    stats: { total: allEntries.length, unique: uniqueTasks.length, succeeded, failed, errors }
+    stats: { total: allEntries.length, unique: uniqueTasks.length, succeeded, failed }
   };
 }
 
@@ -21290,17 +21289,34 @@ class DocxGenerator {
 
 
 
+const JOB_STORAGE_KEY = 'exportJobState';
+
 let currentJob = {
   state: 'idle',
+  platform: '',
+  format: '',
+  totalQuestions: 0,
   stage: '',
+  message: '',
+  percent: 0,
   progress: null,
   stats: null,
   error: null,
+  startedAt: 0,
   updatedAt: 0
 };
 
+function persistJobState(job) {
+  try {
+    chrome.storage?.local?.set?.({ [JOB_STORAGE_KEY]: job })?.catch?.(() => {});
+  } catch (error) {
+    // Ignore storage write failures in restricted contexts.
+  }
+}
+
 function updateJob(patch) {
   currentJob = { ...currentJob, ...patch, updatedAt: Date.now() };
+  persistJobState(currentJob);
   try {
     chrome.runtime.sendMessage?.({ action: 'exportJobUpdate', job: currentJob })?.catch?.(() => {});
   } catch (error) {
@@ -21348,6 +21364,49 @@ async function downloadTextPayload(content, filename, mimeType) {
 // 监听来自 popup 的消息
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'getExportJobStatus') {
+    if (currentJob.state !== 'idle' || !chrome.storage?.local?.get) {
+      sendResponse({ success: true, job: currentJob });
+      return false;
+    }
+    (async () => {
+      try {
+        const stored = await chrome.storage.local.get([JOB_STORAGE_KEY]);
+        const savedJob = stored?.[JOB_STORAGE_KEY];
+        if (savedJob && typeof savedJob === 'object') {
+          currentJob = { ...currentJob, ...savedJob };
+        }
+        sendResponse({ success: true, job: currentJob });
+      } catch (error) {
+        sendResponse({ success: true, job: currentJob });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === 'syncExportJob') {
+    if (request.job && typeof request.job === 'object') {
+      updateJob(request.job);
+    }
+    sendResponse({ success: true, job: currentJob });
+    return false;
+  }
+
+  if (request.action === 'clearExportJob') {
+    currentJob = {
+      state: 'idle',
+      platform: '',
+      format: '',
+      totalQuestions: 0,
+      stage: '',
+      message: '',
+      percent: 0,
+      progress: null,
+      stats: null,
+      error: null,
+      startedAt: 0,
+      updatedAt: Date.now()
+    };
+    persistJobState(currentJob);
     sendResponse({ success: true, job: currentJob });
     return false;
   }
@@ -21379,14 +21438,43 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'runVisionOcr') {
     (async () => {
       try {
-        updateJob({ state: 'running', stage: 'ocr', progress: null, stats: null, error: null });
-        const result = await processQuestionsWithVisionOcr(request.data, request.ocrConfig, {
-          onProgress: (progress) => updateJob({ state: 'running', stage: 'ocr', progress })
+        const totalQuestions = request.data?.totalCount || request.data?.questions?.length || 0;
+        const platform = request.platformLabel || request.data?.platform || '';
+        updateJob({
+          state: 'running',
+          platform,
+          format: request.format || '',
+          totalQuestions,
+          stage: 'ocr',
+          message: '正在调用视觉大模型识别图片文字...',
+          percent: 30,
+          progress: null,
+          stats: null,
+          error: null,
+          startedAt: currentJob.startedAt || Date.now()
         });
-        updateJob({ state: 'done', stage: 'ocr', stats: result.stats });
+        const result = await processQuestionsWithVisionOcr(request.data, request.ocrConfig, {
+          onProgress: (progress) => {
+            const pct = progress?.total ? 30 + Math.round((progress.done / progress.total) * 55) : 35;
+            updateJob({
+              state: 'running',
+              stage: 'ocr',
+              percent: pct,
+              message: progress?.total ? `正在识别图片文字 ${progress.done}/${progress.total}...` : '正在识别图片文字...',
+              progress
+            });
+          }
+        });
+        updateJob({
+          state: 'running',
+          stage: 'export',
+          percent: 90,
+          message: '图片识别完成，正在保存文件...',
+          stats: result.stats
+        });
         sendResponse({ success: true, data: result.data, stats: result.stats });
       } catch (error) {
-        updateJob({ state: 'error', stage: 'ocr', error: error.message });
+        updateJob({ state: 'error', stage: 'ocr', message: error.message, error: error.message });
         sendResponse({ success: false, error: error.message });
       }
     })();
@@ -21414,24 +21502,67 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       try {
         let exportData = request.data;
         let ocrStats = null;
+        const totalQuestions = exportData?.totalCount || exportData?.questions?.length || 0;
+        const platform = request.platformLabel || exportData?.platform || '';
 
         if (request.ocrConfig?.enabled) {
-          updateJob({ state: 'running', stage: 'ocr', progress: null, stats: null, error: null });
+          updateJob({
+            state: 'running',
+            platform,
+            format: 'docx',
+            totalQuestions,
+            stage: 'ocr',
+            message: '正在调用视觉大模型识别图片文字...',
+            percent: 30,
+            progress: null,
+            stats: null,
+            error: null,
+            startedAt: currentJob.startedAt || Date.now()
+          });
           const ocrResult = await processQuestionsWithVisionOcr(exportData, request.ocrConfig, {
-            onProgress: (progress) => updateJob({ state: 'running', stage: 'ocr', progress })
+            onProgress: (progress) => {
+              const pct = progress?.total ? 30 + Math.round((progress.done / progress.total) * 55) : 35;
+              updateJob({
+                state: 'running',
+                stage: 'ocr',
+                percent: pct,
+                message: progress?.total ? `正在识别图片文字 ${progress.done}/${progress.total}...` : '正在识别图片文字...',
+                progress
+              });
+            }
           });
           exportData = ocrResult.data;
           ocrStats = ocrResult.stats;
         }
 
-        updateJob({ state: 'running', stage: 'docx', stats: ocrStats });
+        updateJob({
+          state: 'running',
+          platform,
+          format: 'docx',
+          totalQuestions,
+          stage: 'docx',
+          percent: 90,
+          message: '正在生成 Word 文档...',
+          stats: ocrStats,
+          error: null
+        });
         await downloadDocxData(exportData);
-        updateJob({ state: 'done', stage: 'docx', stats: ocrStats });
+        updateJob({
+          state: 'done',
+          platform,
+          format: 'docx',
+          totalQuestions,
+          stage: 'done',
+          percent: 100,
+          message: `${platform || '题目'}导出完成（共 ${totalQuestions} 题）`,
+          stats: ocrStats,
+          error: null
+        });
 
         sendResponse({ success: true, ocrStats });
       } catch (error) {
         console.error('生成 Word 文档失败:', error);
-        updateJob({ state: 'error', error: error.message });
+        updateJob({ state: 'error', message: error.message, error: error.message });
         sendResponse({ success: false, error: error.message });
       }
     })();

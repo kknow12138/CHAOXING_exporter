@@ -43,16 +43,128 @@ let currentOcrConfig = {
   mode: 'keep_both'
 };
 
+const JOB_STORAGE_KEY = 'exportJobState';
+const JOB_RUNNING_TTL_MS = 5 * 60 * 1000;
+
 document.querySelectorAll('.platform-btn').forEach((button) => {
   button.addEventListener('click', () => {
     handlePlatformExtract(button.dataset.platform);
   });
 });
 
+initStandaloneWindow();
 initPopupNavigation();
 initVisionOcrPanel();
 listenBackgroundJobUpdates();
+restoreSavedJobState();
 detectCurrentTabPlatform();
+
+function isStandaloneWindow() {
+  try {
+    return new URLSearchParams(location.search || '').get('standalone') === '1';
+  } catch (error) {
+    return false;
+  }
+}
+
+function getInitialStandaloneTabId() {
+  try {
+    const raw = new URLSearchParams(location.search || '').get('tabId');
+    const id = Number(raw);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+async function resolveTargetTab() {
+  if (!isStandaloneWindow()) {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return tab || null;
+  }
+
+  // 独立窗口模式下，优先获取最近活跃的普通浏览器窗口里的活动标签页
+  if (chrome?.windows?.getLastFocused) {
+    try {
+      const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'], populate: true });
+      const active = (win?.tabs || []).find((t) => t.active && t.url && !t.url.startsWith('chrome-extension://'));
+      if (active) return active;
+    } catch (error) {
+      // 回退至 tabs.query
+    }
+  }
+
+  if (chrome?.tabs?.query) {
+    try {
+      const normalTabs = await chrome.tabs.query({ active: true, windowType: 'normal' });
+      const matched = (normalTabs || []).find((t) => t.url && !t.url.startsWith('chrome-extension://'));
+      if (matched) return matched;
+    } catch (error) {
+      // 回退至初始 tabId
+    }
+  }
+
+  const initialId = getInitialStandaloneTabId();
+  if (initialId && chrome?.tabs?.get) {
+    try {
+      return await chrome.tabs.get(initialId);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+function initStandaloneWindow() {
+  const popoutBtn = document.getElementById('popout-btn');
+  const standalonePill = document.getElementById('standalone-pill');
+  const standalone = isStandaloneWindow();
+
+  if (standalone) {
+    document.body?.classList?.add('is-standalone');
+    popoutBtn?.classList?.add('hidden');
+    standalonePill?.classList?.remove('hidden');
+
+    if (chrome?.tabs?.onActivated?.addListener) {
+      chrome.tabs.onActivated.addListener(() => detectCurrentTabPlatform());
+    }
+    if (chrome?.tabs?.onUpdated?.addListener) {
+      chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
+        if (changeInfo?.url || changeInfo?.status === 'complete') {
+          detectCurrentTabPlatform();
+        }
+      });
+    }
+    return;
+  }
+
+  popoutBtn?.addEventListener('click', async () => {
+    try {
+      const tab = await resolveTargetTab();
+      const baseUrl = chrome?.runtime?.getURL
+        ? chrome.runtime.getURL('popup/popup.html')
+        : 'popup/popup.html';
+      const query = tab?.id ? `?standalone=1&tabId=${tab.id}` : '?standalone=1';
+      if (chrome?.windows?.create) {
+        await chrome.windows.create({
+          url: `${baseUrl}${query}`,
+          type: 'popup',
+          width: 430,
+          height: 670,
+          focused: true
+        });
+        window.close?.();
+      }
+    } catch (error) {
+      const statusDiv = document.getElementById('status');
+      if (statusDiv) {
+        statusDiv.textContent = '无法打开独立窗口: ' + error.message;
+        statusDiv.className = 'status error';
+      }
+    }
+  });
+}
 
 function switchPopupTab(tabName) {
   const buttons = Array.from(document.querySelectorAll('.tab-btn[data-tab]'));
@@ -99,19 +211,23 @@ function initPopupNavigation() {
 
 function detectCurrentTabPlatform() {
   if (!chrome?.tabs?.query) return;
-  chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-    if (!tab?.url) return;
-    const matched = Object.keys(platformConfigs).find((key) => isSupportedPlatformPage(tab.url, key));
-    if (!matched) return;
-
+  resolveTargetTab().then((tab) => {
     const pill = document.getElementById('page-detect-pill');
+    const matched = tab?.url
+      ? Object.keys(platformConfigs).find((key) => isSupportedPlatformPage(tab.url, key))
+      : null;
+
     if (pill) {
-      pill.textContent = `已识别：${platformConfigs[matched].name}`;
-      pill.classList.remove('hidden');
+      if (matched) {
+        pill.textContent = `已识别：${platformConfigs[matched].name}`;
+        pill.classList.remove('hidden');
+      } else {
+        pill.classList.add('hidden');
+      }
     }
 
     document.querySelectorAll('.platform-card[data-platform-card]').forEach((card) => {
-      card.classList.toggle('is-current', card.dataset.platformCard === matched);
+      card.classList.toggle('is-current', Boolean(matched && card.dataset.platformCard === matched));
     });
   }).catch(() => {
     // 非关键检测，静默忽略
@@ -464,21 +580,162 @@ async function ensureApiOriginPermission(apiBaseUrl) {
   }
 }
 
-function listenBackgroundJobUpdates() {
-  if (!chrome?.runtime?.onMessage?.addListener) return;
-  chrome.runtime.onMessage.addListener((message) => {
-    if (message?.action !== 'exportJobUpdate' || !message.job) return;
+function setProgressBar(visible, percent = 0, label = '') {
+  const wrap = document.getElementById('progress-wrap');
+  const labelEl = document.getElementById('progress-label');
+  const pctEl = document.getElementById('progress-percent');
+  const fillEl = document.getElementById('progress-fill');
+  if (!wrap) return;
+  if (!visible) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+  wrap.classList.remove('hidden');
+  if (labelEl) labelEl.textContent = label || '正在处理...';
+  if (pctEl) pctEl.textContent = `${clamped}%`;
+  if (fillEl) fillEl.style.width = `${clamped}%`;
+}
+
+function persistLocalJobState(jobPatch) {
+  if (!chrome?.storage?.local?.set) return;
+  const payload = { ...jobPatch, updatedAt: Date.now() };
+  try {
+    chrome.storage.local.set({ [JOB_STORAGE_KEY]: payload }).catch?.(() => {});
+  } catch (error) {
+    // 非关键持久化，静默忽略
+  }
+}
+
+function formatJobTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+  } catch (error) {
+    return '';
+  }
+}
+
+function renderCompletedResultCard(resultDiv, { platformLabel, totalCount, ocrStats, exportFormat, updatedAt, restored = false }) {
+  if (!resultDiv) return;
+  const ocrLine = ocrStats && ocrStats.unique > 0
+    ? `<p>✓ 图片转文字: 成功 ${ocrStats.succeeded}/${ocrStats.unique} 张${ocrStats.failed ? `（${ocrStats.failed} 张保留原图）` : ''}</p>`
+    : '';
+  const doneText = exportFormat === 'html'
+    ? 'HTML 网页已生成并下载，可打开后打印为 PDF'
+    : exportFormat === 'md'
+      ? 'Markdown 文档已生成并下载'
+      : 'Word 文档已生成并下载';
+  const timeText = formatJobTime(updatedAt);
+  const headHtml = restored
+    ? `<div class="result-head"><span class="result-time">上次导出记录${timeText ? ` · ${escHtml(timeText)}` : ''}</span><button type="button" class="result-clear-btn" id="clear-job-btn">清除</button></div>`
+    : '';
+
+  resultDiv.innerHTML = `
+    ${headHtml}
+    <p>✓ 平台: ${escHtml(platformLabel || '题目导出')}</p>
+    <p>✓ 题目数量: ${Number(totalCount) || 0}</p>
+    ${ocrLine}
+    <p>✓ ${doneText}</p>
+  `;
+  resultDiv.className = 'result';
+
+  const clearBtn = document.getElementById('clear-job-btn');
+  clearBtn?.addEventListener('click', () => {
+    resultDiv.className = 'result hidden';
+    setProgressBar(false);
     const statusDiv = document.getElementById('status');
-    if (!statusDiv) return;
-    const { state, stage, progress } = message.job;
-    if (state === 'running' && stage === 'ocr' && progress?.total) {
-      statusDiv.textContent = `正在识别图片文字 ${progress.done}/${progress.total}...`;
-      statusDiv.className = 'status loading';
-    } else if (state === 'running' && stage === 'docx') {
-      statusDiv.textContent = '图片识别完成，正在生成 Word 文档...';
+    if (statusDiv) {
+      statusDiv.textContent = '准备就绪 · 请选择下方对应平台导出';
+      statusDiv.className = 'status';
+    }
+    persistLocalJobState({ state: 'idle' });
+  });
+}
+
+function applyJobStateToUi(job, { restored = false } = {}) {
+  if (!job || !job.state || job.state === 'idle') return;
+  const statusDiv = document.getElementById('status');
+  const resultDiv = document.getElementById('result');
+  const buttons = Array.from(document.querySelectorAll('.platform-btn'));
+
+  if (job.state === 'running') {
+    const stale = job.updatedAt && (Date.now() - job.updatedAt > JOB_RUNNING_TTL_MS);
+    if (stale) {
+      setProgressBar(false);
+      return;
+    }
+    const label = job.message ||
+      (job.stage === 'ocr' && job.progress?.total
+        ? `正在识别图片文字 ${job.progress.done}/${job.progress.total}...`
+        : job.stage === 'docx'
+          ? '图片识别完成，正在生成 Word 文档...'
+          : '正在处理导出任务...');
+    if (statusDiv) {
+      statusDiv.textContent = label;
       statusDiv.className = 'status loading';
     }
+    setProgressBar(true, job.percent ?? 20, label);
+    buttons.forEach((btn) => { btn.disabled = true; });
+    return;
+  }
+
+  buttons.forEach((btn) => { btn.disabled = false; });
+
+  if (job.state === 'done') {
+    setProgressBar(false);
+    if (statusDiv) {
+      statusDiv.textContent = job.message || `${job.platform || '题目'}成功导出 ${job.totalQuestions || 0} 道题目`;
+      statusDiv.className = 'status success';
+    }
+    if (job.totalQuestions > 0) {
+      renderCompletedResultCard(resultDiv, {
+        platformLabel: job.platform || '题目导出',
+        totalCount: job.totalQuestions,
+        ocrStats: job.stats,
+        exportFormat: job.format || 'docx',
+        updatedAt: job.updatedAt,
+        restored
+      });
+    }
+    return;
+  }
+
+  if (job.state === 'error') {
+    setProgressBar(false);
+    if (statusDiv && job.error) {
+      statusDiv.textContent = '错误: ' + job.error;
+      statusDiv.className = 'status error';
+    }
+  }
+}
+
+function restoreSavedJobState() {
+  if (!chrome?.storage?.local?.get) return;
+  chrome.storage.local.get([JOB_STORAGE_KEY]).then((result) => {
+    const job = result?.[JOB_STORAGE_KEY];
+    if (job) {
+      applyJobStateToUi(job, { restored: true });
+    }
+  }).catch(() => {
+    // 静默忽略
   });
+}
+
+function listenBackgroundJobUpdates() {
+  if (chrome?.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener((message) => {
+      if (message?.action !== 'exportJobUpdate' || !message.job) return;
+      applyJobStateToUi(message.job, { restored: false });
+    });
+  }
+
+  if (chrome?.storage?.onChanged?.addListener) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes?.[JOB_STORAGE_KEY]?.newValue) return;
+      applyJobStateToUi(changes[JOB_STORAGE_KEY].newValue, { restored: false });
+    });
+  }
 }
 
 function collectDataImages(data) {
@@ -614,6 +871,16 @@ async function finalizeAndExport(tabId, data, platformLabel, exportFormat, statu
   if (allImages.length > 0 && (hasBlobImages || ocrConfig.enabled)) {
     statusDiv.textContent = '正在准备题目图片...';
     statusDiv.className = 'status loading';
+    setProgressBar(true, 28, `正在准备 ${allImages.length} 张题目图片...`);
+    persistLocalJobState({
+      state: 'running',
+      platform: platformLabel,
+      format: exportFormat,
+      totalQuestions: data.totalCount,
+      stage: 'images',
+      percent: 28,
+      message: `正在准备 ${allImages.length} 张题目图片...`
+    });
     await inlineImagesFromTab(tabId, data);
   }
 
@@ -630,10 +897,25 @@ async function finalizeAndExport(tabId, data, platformLabel, exportFormat, statu
       ? ' Markdown 文档'
       : ' Word 文档';
 
-  statusDiv.textContent = ocrConfig.enabled && allImages.length > 0
+  const statusMsg = ocrConfig.enabled && allImages.length > 0
     ? `已抓取 ${data.totalCount} 题，正在调用视觉模型识别图片文字...`
     : `${platformLabel}成功抓取 ${data.totalCount} 道题目`;
+  statusDiv.textContent = statusMsg;
   statusDiv.className = ocrConfig.enabled && allImages.length > 0 ? 'status loading' : 'status success';
+  setProgressBar(
+    true,
+    ocrConfig.enabled && allImages.length > 0 ? 35 : 80,
+    ocrConfig.enabled && allImages.length > 0 ? statusMsg : `正在生成${formatLabel}...`
+  );
+  persistLocalJobState({
+    state: 'running',
+    platform: platformLabel,
+    format: exportFormat,
+    totalQuestions: data.totalCount,
+    stage: ocrConfig.enabled && allImages.length > 0 ? 'ocr' : 'export',
+    percent: ocrConfig.enabled && allImages.length > 0 ? 35 : 80,
+    message: statusMsg
+  });
 
   resultDiv.innerHTML = `
     <p>✓ 平台: ${escHtml(platformLabel)}</p>
@@ -650,7 +932,9 @@ async function finalizeAndExport(tabId, data, platformLabel, exportFormat, statu
       const ocrResp = await chrome.runtime.sendMessage({
         action: 'runVisionOcr',
         data,
-        ocrConfig
+        ocrConfig,
+        platformLabel,
+        format: exportFormat
       });
       if (!ocrResp?.success) {
         throw new Error(ocrResp?.error || '图片文字识别失败');
@@ -668,24 +952,32 @@ async function finalizeAndExport(tabId, data, platformLabel, exportFormat, statu
     ocrStats = docxResp?.ocrStats || null;
   }
 
-  statusDiv.textContent = `${platformLabel}成功导出 ${finalData.totalCount} 道题目`;
+  const doneMsg = `${platformLabel}成功导出 ${finalData.totalCount} 道题目`;
+  statusDiv.textContent = doneMsg;
   statusDiv.className = 'status success';
+  setProgressBar(false);
 
-  const ocrLine = ocrStats && ocrStats.unique > 0
-    ? `<p>✓ 图片转文字: 成功 ${ocrStats.succeeded}/${ocrStats.unique} 张${ocrStats.failed ? `（${ocrStats.failed} 张保留原图）` : ''}</p>`
-    : '';
-  const doneText = exportFormat === 'html'
-    ? 'HTML 网页已生成并下载，可打开后打印为 PDF'
-    : exportFormat === 'md'
-      ? 'Markdown 文档已生成并下载'
-      : 'Word 文档已生成并下载';
+  const now = Date.now();
+  persistLocalJobState({
+    state: 'done',
+    platform: platformLabel,
+    format: exportFormat,
+    totalQuestions: finalData.totalCount,
+    stage: 'done',
+    percent: 100,
+    message: doneMsg,
+    stats: ocrStats,
+    error: null
+  });
 
-  resultDiv.innerHTML = `
-    <p>✓ 平台: ${escHtml(platformLabel)}</p>
-    <p>✓ 题目数量: ${finalData.totalCount}</p>
-    ${ocrLine}
-    <p>✓ ${doneText}</p>
-  `;
+  renderCompletedResultCard(resultDiv, {
+    platformLabel,
+    totalCount: finalData.totalCount,
+    ocrStats,
+    exportFormat,
+    updatedAt: now,
+    restored: false
+  });
 }
 
 async function handlePlatformExtract(platform) {
@@ -699,11 +991,23 @@ async function handlePlatformExtract(platform) {
     buttons.forEach((button) => {
       button.disabled = true;
     });
-    statusDiv.textContent = `正在抓取${config.name}题目...`;
+    const startMsg = `正在抓取${config.name}题目...`;
+    statusDiv.textContent = startMsg;
     statusDiv.className = 'status loading';
     resultDiv.className = 'result hidden';
+    setProgressBar(true, 15, startMsg);
+    persistLocalJobState({
+      state: 'running',
+      platform: config.name,
+      format: exportFormat,
+      totalQuestions: 0,
+      stage: 'extract',
+      percent: 15,
+      message: startMsg,
+      error: null
+    });
 
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = await resolveTargetTab();
 
     if (!tab?.id || !isSupportedPlatformPage(tab.url, platform)) {
       throw new Error(config.pageHint);
@@ -711,7 +1015,17 @@ async function handlePlatformExtract(platform) {
 
     // 雨课堂 AI 学习空间作业页：从当前“作业”节点走 API 提取，避免误抓知识点目录
     if (platform === 'yuketang' && isYuketangLmsGraphExercisePage(tab.url)) {
-      statusDiv.textContent = '正在读取作业和逐题解析，请保持此窗口打开，暂勿手动切题…';
+      const yuketangMsg = '正在读取作业和逐题解析，请保持此窗口打开，暂勿手动切题…';
+      statusDiv.textContent = yuketangMsg;
+      setProgressBar(true, 20, yuketangMsg);
+      persistLocalJobState({
+        state: 'running',
+        platform: '雨课堂（AI 学习空间作业）',
+        format: exportFormat,
+        stage: 'extract',
+        percent: 20,
+        message: yuketangMsg
+      });
       const response = await extractYuketangLmsGraphExercise(tab.id, tab.url);
       if (!response.success) throw new Error(response.error);
       await finalizeAndExport(tab.id, response.data, '雨课堂（AI 学习空间作业）', exportFormat, statusDiv, resultDiv);
@@ -737,6 +1051,14 @@ async function handlePlatformExtract(platform) {
     statusDiv.textContent = '错误: ' + error.message;
     statusDiv.className = 'status error';
     resultDiv.className = 'result hidden';
+    setProgressBar(false);
+    persistLocalJobState({
+      state: 'error',
+      platform: config.name,
+      format: exportFormat,
+      message: error.message,
+      error: error.message
+    });
   } finally {
     buttons.forEach((button) => {
       button.disabled = false;

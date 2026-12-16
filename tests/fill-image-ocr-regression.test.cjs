@@ -340,6 +340,8 @@ test('Vision OCR module deduplicates images, parses LLM output, supports keep_bo
   assert.equal(textOnlyRes.stats.unique, 2);
   assert.equal(textOnlyRes.stats.succeeded, 1);
   assert.equal(textOnlyRes.stats.failed, 1);
+  assert.deepEqual(Object.keys(textOnlyRes.stats).sort(), ['failed', 'succeeded', 'total', 'unique']);
+  assert.ok(Object.values(textOnlyRes.stats).every(Number.isInteger));
   assert.ok(progressEvents.length >= 2);
 
   const q1 = textOnlyRes.data.questions[0];
@@ -488,8 +490,7 @@ test('bundled background/service-worker.js runs in a pure WebWorker sandbox for 
 
 test('popup UI tabs, active platform detection, API key toggle, and usage guide work properly', async () => {
   const state = loadPopup({ url: 'https://mooc1.chaoxing.com/work/view' });
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
 
   const { document } = state;
   assert.ok(document.querySelector('#tab-export').classList.contains('active'));
@@ -685,4 +686,128 @@ test('Word and HTML exports apply FangSong_GB2312 for Chinese and Times New Roma
   });
   const html = await state.blobs[0].text();
   assert.match(html, /font-family:"Times New Roman","方正仿宋_GB2312"/);
+});
+
+test('popout button launches standalone window with current tabId and closes popup', async () => {
+  const createdWindows = [];
+  let closed = false;
+  const state = loadPopup({ url: 'https://mooc1.chaoxing.com/work/view' });
+  state.context.chrome.tabs.query = async () => [{ id: 42, url: 'https://mooc1.chaoxing.com/work/view' }];
+  state.context.chrome.windows = {
+    create: async (opts) => { createdWindows.push(opts); return { id: 99 }; }
+  };
+  state.window.close = () => { closed = true; };
+
+  state.document.querySelector('#popout-btn').click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(createdWindows.length, 1);
+  assert.equal(createdWindows[0].type, 'popup');
+  assert.match(createdWindows[0].url, /popup\/popup\.html\?standalone=1&tabId=42$/);
+  assert.equal(closed, true);
+});
+
+test('standalone window resolves active tab from normal browser window and enables responsive class', async () => {
+  const { window } = parseHTML(fs.readFileSync(path.join(root, 'popup/popup.html'), 'utf8'));
+  const extUrl = new URL('chrome-extension://test/popup/popup.html?standalone=1&tabId=7');
+  const sandbox = {
+    window, document: window.document, HTMLElement: window.HTMLElement, Node: window.Node,
+    location: extUrl, URL, URLSearchParams, Blob, AbortController,
+    console: quietConsole, setTimeout: (cb) => { queueMicrotask(cb); return 1; },
+    clearTimeout() {}, setInterval, clearInterval,
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    performance: { getEntriesByType: () => [] },
+    chrome: {
+      tabs: { query: async () => [{ id: 88, url: 'https://changjiang.yuketang.cn/v2/web/studentCards/1/2' }] },
+      windows: {
+        getLastFocused: async () => ({
+          tabs: [{ id: 88, active: true, url: 'https://changjiang.yuketang.cn/v2/web/studentCards/1/2' }]
+        })
+      },
+      runtime: { getURL: (name) => `chrome-extension://test/${name}`, sendMessage: async () => ({ success: true }) },
+      scripting: { executeScript: async () => [] }
+    }
+  };
+  window.location = extUrl;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(popupSource, ctx, { filename: 'popup.js' });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.ok(window.document.body.classList.contains('is-standalone'));
+  assert.ok(window.document.querySelector('#popout-btn').classList.contains('hidden'));
+  assert.ok(!window.document.querySelector('#standalone-pill').classList.contains('hidden'));
+  assert.match(window.document.querySelector('#page-detect-pill').textContent, /雨课堂/);
+  const target = await ctx.resolveTargetTab();
+  assert.equal(target.id, 88);
+});
+
+test('popup restores running progress bar and completed export history from chrome.storage.local', async () => {
+  const storedRunning = {
+    exportJobState: {
+      state: 'running',
+      platform: '学习通',
+      stage: 'ocr',
+      percent: 58,
+      message: '正在识别图片文字 4/7...',
+      updatedAt: Date.now()
+    }
+  };
+  const makeState = (storeData) => {
+    const { window } = parseHTML(fs.readFileSync(path.join(root, 'popup/popup.html'), 'utf8'));
+    const loc = new URL('https://mooc1.chaoxing.com/work/view');
+    const store = { ...storeData };
+    const sandbox = {
+      window, document: window.document, HTMLElement: window.HTMLElement, Node: window.Node,
+      location: loc, URL, URLSearchParams, Blob, AbortController,
+      console: quietConsole, setTimeout: (cb) => { queueMicrotask(cb); return 1; },
+      clearTimeout() {}, setInterval, clearInterval,
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+      performance: { getEntriesByType: () => [] },
+      chrome: {
+        tabs: { query: async () => [{ id: 1, url: loc.href }] },
+        storage: {
+          local: {
+            get: async () => ({ ...store }),
+            set: async (patch) => { Object.assign(store, patch); }
+          }
+        },
+        runtime: { getURL: (name) => `chrome-extension://test/${name}`, sendMessage: async () => ({ success: true }) },
+        scripting: { executeScript: async () => [] }
+      }
+    };
+    window.location = loc;
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(popupSource, ctx, { filename: 'popup.js' });
+    return { window, document: window.document, store };
+  };
+
+  const running = makeState(storedRunning);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!running.document.querySelector('#progress-wrap').classList.contains('hidden'));
+  assert.equal(running.document.querySelector('#progress-percent').textContent, '58%');
+  assert.match(running.document.querySelector('#status').textContent, /4\/7/);
+  assert.equal(running.document.querySelector('.platform-btn').disabled, true);
+
+  const completed = makeState({
+    exportJobState: {
+      state: 'done',
+      platform: '雨课堂',
+      format: 'docx',
+      totalQuestions: 18,
+      stats: { unique: 4, succeeded: 4, failed: 0 },
+      message: '雨课堂成功导出 18 道题目',
+      updatedAt: Date.now()
+    }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(completed.document.querySelector('#progress-wrap').classList.contains('hidden'));
+  assert.ok(!completed.document.querySelector('#result').classList.contains('hidden'));
+  assert.match(completed.document.querySelector('#result').textContent, /上次导出记录/);
+  assert.match(completed.document.querySelector('#result').textContent, /18/);
+  assert.match(completed.document.querySelector('#result').textContent, /4\/4/);
+
+  completed.document.querySelector('#clear-job-btn').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(completed.document.querySelector('#result').classList.contains('hidden'));
+  assert.equal(completed.store.exportJobState.state, 'idle');
 });

@@ -15,12 +15,22 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1>题目导出助手</h1>
-            <span class="version-pill">v1.5.5</span>
+            <span class="version-pill">v1.5.6</span>
           </div>
           <p class="brand-sub">多平台题库归档 · 填空与视觉识图</p>
         </div>
       </div>
-      <div id="page-detect-pill" class="detect-pill hidden" title="当前标签页检测结果"></div>
+      <div class="header-actions">
+        <div id="page-detect-pill" class="detect-pill hidden" title="当前标签页检测结果"></div>
+        <span id="standalone-pill" class="standalone-pill hidden">独立窗口</span>
+        <button type="button" id="popout-btn" class="popout-btn" title="在独立窗口中打开（切换页面不关闭）" aria-label="在独立窗口中打开">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+            <polyline points="15 3 21 3 21 9"/>
+            <line x1="10" y1="14" x2="21" y2="3"/>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <nav class="tab-bar" role="tablist" aria-label="功能导航">
@@ -52,6 +62,15 @@
       <!-- ── 面板 1：题目导出 ─────────────────────────────────── -->
       <section class="tab-panel active" id="tab-export" role="tabpanel">
         <div id="status" class="status">准备就绪 · 请选择下方对应平台导出</div>
+        <div id="progress-wrap" class="progress-wrap hidden" aria-live="polite">
+          <div class="progress-head">
+            <span id="progress-label" class="progress-label">处理中...</span>
+            <span id="progress-percent" class="progress-percent">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
 
         <div class="section-label">导出格式</div>
         <div class="format-selector" role="group" aria-label="导出格式">

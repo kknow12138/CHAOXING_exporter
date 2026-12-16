@@ -22,6 +22,9 @@
 
 ### 本地配置与权限
 
+- 扩展在本机保存最近一次导出的任务状态，包括平台、格式、题目数量、进度、时间、识图统计及可能的错误提示。重新打开弹窗时可查看进度或上次导出摘要。新任务会覆盖原记录，也可在「上次导出记录」旁点击「清除」。清除记录不会删除已下载的文件。
+- 使用独立窗口时，扩展会在切换或加载标签页时检查普通浏览器窗口中当前活动标签页的网址，以识别支持的学习平台。
+
 - `storage` 用于将识图开关、API 地址、API Key、模型名称和图片处理模式保存在当前浏览器的 `chrome.storage.local` 中。关闭识图会停止导出时的识图请求，已保存的配置仍会保留。要移除密钥，请清空密钥输入框并点击「保存配置」。
 - `activeTab`、`scripting` 和学习平台站点权限用于识别当前平台、读取作业页面和嵌入式题卡，以及加载导出所需资源。扩展按需申请访问配置的视觉 API 站点的权限。
 - `downloads` 用于保存导出文件。已下载的文档由你自行保管和删除。
@@ -49,6 +52,9 @@ The extension may request assignment data, fonts and images from learning platfo
 - With a local Ollama endpoint, recognition requests go to the local service. Loading learning platform resources may still require network access.
 
 ### Local settings and permissions
+
+- The extension stores the latest export status locally, including the platform, format, question count, progress, timestamps, OCR counts and any error message. Reopening the popup shows the progress or the last export summary. A new export replaces the record. You can also select Clear next to the last export summary. Clearing it does not delete downloaded files.
+- In standalone mode, the extension checks the active tab URL in a regular browser window when tabs change or load to identify supported learning platforms.
 
 - `storage` saves your OCR preferences, endpoint, API key, model name and image mode in `chrome.storage.local` in your browser. Disabling OCR stops recognition during export and keeps your settings. To remove the key, clear the key field and save your settings.
 - `activeTab`, `scripting` and learning platform host permissions let the extension identify the platform, read assignments and embedded question panels, and load resources for export. Access to the configured vision API host is requested as needed.
