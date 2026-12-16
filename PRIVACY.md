@@ -1,10 +1,10 @@
-# 题目导出助手隐私政策 / Question Exporter Privacy Policy
+# KK 星题目导出助手隐私政策 / Privacy Policy
 
 生效日期 / Effective date 2026-12-17
 
 ## 中文说明
 
-本政策适用于「题目导出助手」浏览器扩展。扩展在浏览器中生成 Word、HTML 或 Markdown 文件，供个人复习和归档。开发者不设数据接收服务器，不收集或出售个人数据。扩展不含广告追踪或第三方统计工具。
+本政策适用于「KK 星题目导出助手」浏览器扩展（原名「题目导出助手」）。扩展在浏览器中生成 Word、HTML 或 Markdown 文件，供个人复习和归档。开发者不设数据接收服务器，不收集或出售个人数据。扩展不含广告追踪或第三方统计工具。
 
 ### 普通导出
 
@@ -35,7 +35,7 @@
 
 ## English
 
-This policy applies to the Question Exporter browser extension. It creates Word, HTML and Markdown files in your browser for personal study and archiving. The developer operates no server to receive your data and does not collect or sell personal data. The extension contains no advertising trackers or third-party analytics.
+This policy applies to the “KK 星题目导出助手” browser extension, formerly called “题目导出助手” (Question Exporter). It creates Word, HTML and Markdown files in your browser for personal study and archiving. The developer operates no server to receive your data and does not collect or sell personal data. The extension contains no advertising trackers or third-party analytics.
 
 ### Standard export
 

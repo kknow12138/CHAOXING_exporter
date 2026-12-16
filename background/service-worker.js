@@ -21575,6 +21575,6 @@ function sanitizeFilename(name) {
   return String(name ?? '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().substring(0, 100) || '题目';
 }
 
-console.log('题目导出助手 - 后台服务已启动');
+console.log('KK 星题目导出助手 - 后台服务已启动');
 
 })();

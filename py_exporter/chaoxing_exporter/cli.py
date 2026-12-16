@@ -125,7 +125,7 @@ def choose_formats() -> List[str]:
 
 def run() -> None:
     print("=" * 48)
-    print(" 学习通题目导出器（Python 版）— 仅导出，不提交")
+    print(" KK 星题目导出助手（学习通 Python 版）— 仅导出，不提交")
     print("=" * 48)
     client = ChaoxingClient()
     do_login(client)

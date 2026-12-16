@@ -78,7 +78,7 @@ body.is-standalone .app {
   display: flex;
   align-items: center;
   gap: 11px;
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .brand-logo {
@@ -107,6 +107,7 @@ body.is-standalone .app {
   display: flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
 }
 
 .brand-text h1 {
@@ -140,8 +141,9 @@ body.is-standalone .app {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 3px 6px;
 }
 
 .detect-pill {
