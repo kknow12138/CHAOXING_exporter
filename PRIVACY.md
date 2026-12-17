@@ -8,6 +8,8 @@
 
 ### 普通导出
 
+从 v1.6.0 起，扩展也会在匹配的 `ipmph.com` 页面运行内容脚本，用于支持人卫题库（`tk.ipmph.com`）的试卷导出。
+
 扩展会在匹配的学习平台页面初始化字体解析。打开弹窗时，扩展根据当前标签页的网址识别平台。点击「导出」后，扩展读取题干、选项、个人作答、参考答案、得分、解析及相关图片，并将生成的文件保存到你选择的位置。
 
 扩展可能向学习平台和资源提供方请求作业数据、字体和图片。内置字形映射表加载失败时，扩展会尝试从 `forestpolice.org` 获取备用映射表。普通导出不调用视觉模型。
@@ -38,6 +40,8 @@
 This policy applies to the “KK 星题目导出助手” browser extension, formerly called “题目导出助手” (Question Exporter). It creates Word, HTML and Markdown files in your browser for personal study and archiving. The developer operates no server to receive your data and does not collect or sell personal data. The extension contains no advertising trackers or third-party analytics.
 
 ### Standard export
+
+Starting with v1.6.0, content scripts also run on matching `ipmph.com` pages to support paper exports from the IPMPH question bank at `tk.ipmph.com`.
 
 The extension initializes font processing on matching learning platform pages. When you open the popup, it uses the current tab URL to identify the platform. When you select Export, it reads questions, options, your responses, reference answers, scores, explanations and related images, then saves the document to the location you choose.
 

@@ -1,7 +1,7 @@
 {
   "name": "question-exporter",
-  "version": "1.5.7",
-  "description": "KK 星题目导出助手 - 支持学习通、长江雨课堂、课堂派、智慧树和智慧职教的浏览器扩展",
+  "version": "1.6.0",
+  "description": "KK 星题目导出助手 - 支持学习通、长江雨课堂、课堂派、智慧树、智慧职教和人卫题库的浏览器扩展",
   "scripts": {
     "build": "node scripts/bundle-service-worker.cjs",
     "build:webpack": "webpack --mode production",

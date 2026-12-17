@@ -1,6 +1,6 @@
 import { Document, Paragraph, TextRun, AlignmentType, HeadingLevel, Packer, BorderStyle, ImageRun } from 'docx';
 
-const FILL_IN_TYPES = new Set(['填空题', '简答题', '名词解释', '论述题', '主观题', '问答题']);
+const FILL_IN_TYPES = new Set(['填空题', '简答题', '名词解释', '论述题', '主观题', '问答题', '病例分析题', '病例分析']);
 const MAX_IMAGE_WIDTH = 520;
 const MAX_IMAGE_HEIGHT = 360;
 const DEFAULT_DOCX_FONT = {

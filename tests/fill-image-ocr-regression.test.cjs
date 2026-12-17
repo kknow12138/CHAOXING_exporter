@@ -811,3 +811,107 @@ test('popup restores running progress bar and completed export history from chro
   assert.ok(completed.document.querySelector('#result').classList.contains('hidden'));
   assert.equal(completed.store.exportJobState.state, 'idle');
 });
+
+test('IPMPH parser extracts A1, A3 shared stem, B1 shared options, X multi-choice, fill-in, images, and paper title', async () => {
+  const ipmphUrl = 'https://tk.ipmph.com/exam/a/exam/examTask/viewPaper?id=abc&paper.id=def';
+  const state = loadParser(`
+    <table class="table table-bordered">
+      <thead><tr><th>姓名</th><th>作业名称</th></tr></thead>
+      <tbody><tr><td>测试学生</td><td>常见症状</td></tr></tbody>
+    </table>
+    <div class="list_papers mt15 question_img">
+      <div class="list_papers_head"><span class="ju_pl5">题型：A1</span></div>
+      <div class="test_paper">
+        <span class="test_paper_head">1.<rich-text class="font_rate">下面哪种疾病与链球菌感染有关</rich-text>&nbsp;(0.5分)</span>
+        <ul>
+          <li><span class="xh ">A</span><rich-text class="font_rate">类风湿关节炎</rich-text></li>
+          <li class="color_green"><span class="xh color_green">B</span><rich-text class="font_rate">风湿热</rich-text></li>
+        </ul>
+        <p class="text_bt"><span class="answer">正确答案: </span><span class="answer_d"><rich-text>B</rich-text></span><span class="answer">学生答案：</span><span class="answer_d"><rich-text>A</rich-text></span></p>
+        <div><span>试题解析：</span><span class="jie">链球菌感染后引起风湿热。</span></div>
+      </div>
+    </div>
+    <div class="list_papers mt15 question_img">
+      <div class="list_papers_head"><span class="ju_pl5">题型：A3</span></div>
+      <span class="test_paper_head">（2-3共用题干）&nbsp;<rich-text class="font_rate">患者，男，45岁，胸痛。<img src="/case.png"></rich-text></span>
+      <div class="test_paper">
+        <div class="test_paper"><span class="test_paper_head">2.<rich-text class="font_rate">最可能诊断是</rich-text>&nbsp;(0.3分)</span></div>
+        <div class="test_paper"><ul><li><span class="xh ">A</span><rich-text>心绞痛</rich-text></li><li><span class="xh ">B</span><rich-text>急性心肌梗死</rich-text></li></ul></div>
+        <p class="text_bt"><span class="answer">正确答案: </span><span class="answer_d"><rich-text>B</rich-text></span><span class="answer">学生答案：</span><span class="answer_d"><rich-text>B</rich-text></span></p>
+        <div><span>试题解析：</span><span class="jie">暂无解析</span></div>
+        <div class="test_paper"><span class="test_paper_head">3.<rich-text class="font_rate">首选检查是</rich-text>&nbsp;(0.3分)</span></div>
+        <div class="test_paper"><ul><li><span class="xh ">A</span><rich-text>心电图</rich-text></li><li><span class="xh ">B</span><rich-text>超声</rich-text></li></ul></div>
+        <p class="text_bt"><span class="answer">正确答案: </span><span class="answer_d"><rich-text>A</rich-text></span><span class="answer">学生答案：</span><span class="answer_d"><rich-text>A</rich-text></span></p>
+        <div><span>试题解析：</span><span class="jie">暂无解析</span></div>
+      </div>
+    </div>
+    <div class="list_papers mt15 question_img">
+      <div class="list_papers_head"><span class="ju_pl5">题型：B1</span></div>
+      <div class="test_paper">
+        <span class="test_paper_head">（4-5）&nbsp;<rich-text>共用备选答案</rich-text></span>
+        <ul>
+          <li>A.&nbsp;&nbsp;<rich-text class="font_rate">呕血伴上腹痛</rich-text></li>
+          <li>B.&nbsp;&nbsp;<rich-text class="font_rate">呕血伴脾脏肿大</rich-text></li>
+        </ul>
+        <div class="test_paper">
+          <span class="test_paper_head">4.<rich-text class="font_rate">肝硬化门脉高压</rich-text>&nbsp;(0.4分)</span>
+          <p class="text_bt"><span class="answer">正确答案: </span><span class="answer_d"><rich-text>B</rich-text></span><span class="answer">学生答案：</span><span class="answer_d"><rich-text>B</rich-text></span></p>
+        </div>
+        <div><span>试题解析：</span><span class="jie">暂无解析</span></div>
+        <div class="test_paper">
+          <span class="test_paper_head">5.<rich-text class="font_rate">消化性溃疡</rich-text>&nbsp;(0.4分)</span>
+          <p class="text_bt"><span class="answer">正确答案: </span><span class="answer_d"><rich-text>A</rich-text></span><span class="answer">学生答案：</span><span class="answer_d"><rich-text>A</rich-text></span></p>
+        </div>
+        <div><span>试题解析：</span><span class="jie">消化性溃疡常伴节律性上腹痛。</span></div>
+      </div>
+    </div>
+    <div class="list_papers mt15 question_img">
+      <div class="list_papers_head"><span class="ju_pl5">题型：填空题</span></div>
+      <div class="test_paper">
+        <span class="test_paper_head">6.<rich-text class="font_rate">正常成人安静心率为<input type="text" value="">次/分。</rich-text>&nbsp;(1分)</span>
+        <p class="text_bt"><span class="answer">正确答案: </span><span class="answer_d"><rich-text>60-100</rich-text></span><span class="answer">学生答案：</span><span class="answer_d"><rich-text>60-100</rich-text></span></p>
+        <div><span>试题解析：</span><span class="jie">暂无解析</span></div>
+      </div>
+    </div>
+  `, ipmphUrl);
+
+  assert.equal(state.parser.platform, 'ipmph');
+  assert.equal(state.parser.extractPageTitle(), '常见症状');
+  const els = state.parser.findQuestions();
+  assert.equal(els.length, 6);
+  const qs = els.map((el, i) => state.parser.parseQuestion(el, i));
+
+  assert.equal(qs[0].type, 'A1型题');
+  assert.equal(qs[0].options[1].text, '风湿热');
+  assert.equal(qs[0].correctAnswer, 'B. 风湿热');
+  assert.equal(qs[0].myAnswer, 'A. 类风湿关节炎');
+  assert.equal(qs[0].analysis, '链球菌感染后引起风湿热。');
+
+  assert.equal(qs[1].type, 'A3型题');
+  assert.match(qs[1].title, /2-3共用题干.*患者，男，45岁[\s\S]*最可能诊断是/);
+  assert.equal(qs[1].titleImages[0].src, 'https://tk.ipmph.com/case.png');
+  assert.equal(qs[1].analysis, null);
+  assert.match(qs[2].title, /同2-3共用题干[\s\S]*首选检查是/);
+  assert.equal(qs[2].correctAnswer, 'A. 心电图');
+
+  assert.equal(qs[3].type, 'B1型题');
+  assert.equal(qs[3].options.length, 2);
+  assert.equal(qs[3].correctAnswer, 'B. 呕血伴脾脏肿大');
+  assert.deepEqual([...qs[3].correctLabels], ['B']);
+  assert.equal(qs[4].correctAnswer, 'A. 呕血伴上腹痛');
+  assert.equal(qs[4].analysis, '消化性溃疡常伴节律性上腹痛。');
+
+  assert.equal(qs[5].type, '填空题');
+  assert.match(qs[5].title, /____/);
+  assert.equal(qs[5].correctAnswer, '60-100');
+  assert.equal(qs[5].myAnswer, '60-100');
+});
+
+test('popup recognizes tk.ipmph.com as ipmph platform and shows button card', async () => {
+  const state = loadPopup({ url: 'https://tk.ipmph.com/exam/a/exam/examTask/viewPaper?id=1' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.context.isSupportedPlatformPage('https://tk.ipmph.com/exam/a/exam/examTask/viewPaper?id=1', 'ipmph'), true);
+  assert.ok(state.document.querySelector('button[data-platform="ipmph"]'));
+  assert.match(state.document.querySelector('#page-detect-pill').textContent, /人卫题库/);
+  assert.ok(state.document.querySelector('[data-platform-card="ipmph"]').classList.contains('is-current'));
+});

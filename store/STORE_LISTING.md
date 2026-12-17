@@ -27,7 +27,7 @@ npm run package
 `KK 星题目导出助手`
 
 ### 简短描述（Short Description，≤ 132 字符）
-- 中文：`从学习通、长江雨课堂、课堂派、智慧树和智慧职教导出题目（含填空与视觉识图），保存为 Word、HTML/PDF 或 Markdown`
+- 中文：`从学习通、雨课堂、课堂派、智慧树、智慧职教与人卫题库导出题目（含填空与视觉识图），保存为 Word、HTML/PDF 或 Markdown`
 - English：`Export study questions as Word, HTML or Markdown, with optional image and formula recognition using your own API.`
 
 ### 详细描述（Detailed Description）
@@ -41,6 +41,7 @@ KK 星题目导出助手是一款专为个人学习与离线复习设计的浏�
    - 课堂派：测试、作业详情页（含填空题与图片题）
    - 智慧树（知到）：作业、考试试卷页
    - 智慧职教：学习空间已批改作业详情页
+   - 人卫题库（中国医学教育题库）：在 tk.ipmph.com 的试卷详情页导出 A1、A2、A3、A4、B1、X 型题、填空题和主观题，保留共用题干引用、共用选项及页面提供的答案、解析和图片
 
 2. 题型与图片支持
    - 覆盖单选、多选、判断、填空、简答、名词解释、论述等题型
@@ -75,9 +76,9 @@ KK 星题目导出助手是一款专为个人学习与离线复习设计的浏�
 ## 三、单一用途声明（Single Purpose — Chrome 商店必填）
 
 - **English**：
-  > Export exercise, homework, and exam questions from supported online learning platforms (Chaoxing, Yuketang, Ketangpai, Zhihuishu, ICVE) into local Word, HTML/PDF, or Markdown files for offline personal study and review, with optional user-configured Vision OCR for question images.
+  > Export exercise, homework, and exam questions from supported online learning platforms (Chaoxing, Yuketang, Ketangpai, Zhihuishu, ICVE and IPMPH) into local Word, HTML/PDF, or Markdown files for offline personal study and review, with optional user-configured Vision OCR for question images.
 - **中文备选**：
-  > 将支持的在线学习平台（学习通、雨课堂、课堂派、智慧树、智慧职教）中的题目导出为本地 Word、HTML/PDF 或 Markdown 文件以便个人离线复习，并支持用户可选配置视觉大模型识别题目图片文字。
+  > 将支持的在线学习平台（学习通、雨课堂、课堂派、智慧树、智慧职教、人卫题库）中的题目导出为本地 Word、HTML/PDF 或 Markdown 文件以便个人离线复习，并支持用户可选配置视觉大模型识别题目图片文字。
 
 ---
 
@@ -89,7 +90,7 @@ KK 星题目导出助手是一款专为个人学习与离线复习设计的浏�
 | **`scripting`** | Used to inject the local question parser and font-decryption helper into the active learning page (and its embedded exercise iframes) only when the user clicks Export, as well as to convert same-origin/blob question images to data URLs for offline Word/HTML embedding. |
 | **`downloads`** | Used to save the locally generated Word (.docx), HTML (.html), or Markdown (.md) study document to the user's computer via Chrome/Edge download dialog. |
 | **`storage`** | Used to store the user's optional Vision LLM OCR configuration (API Base URL, API Key, model name, and image export mode) and the latest export status, including progress, format, counts, timestamps and error messages, locally in `chrome.storage.local`. |
-| **`host_permissions`** | Used to read assignments and embedded frames on supported learning platforms, process course fonts locally and fetch question images. The *.edu.cn pattern covers university-hosted pages across multiple schools. Content scripts initialize on matching pages before export. |
+| **`host_permissions`** | Used to read assignments and embedded frames on supported learning platforms, process course fonts locally and fetch question images. The *.ipmph.com permission supports the question bank at tk.ipmph.com, including shared question stems, answer choices, images and explanations. The *.edu.cn pattern covers university-hosted pages across multiple schools. Content scripts initialize on matching pages before export. |
 | **`optional_host_permissions`** | Requested on-demand only when the user explicitly configures and tests/uses a custom OpenAI-compatible Vision API endpoint (such as DashScope, OpenAI, Gemini, or local Ollama) for optional image-to-text recognition. |
 | **Remote Code（远程代码）** | **选择 "No, I am not using Remote code"** — 所有 JS 逻辑与 `docx` 库均打包在扩展本地文件中，不加载任何远程脚本。 |
 
@@ -121,7 +122,7 @@ KK 星题目导出助手是一款专为个人学习与离线复习设计的浏�
 3. 在「属性」中选择适合的教育或效率分类，在「隐私」中填写单一用途、权限理由、数据使用情况和隐私政策 URL。
 4. 在「商店列表」添加「简体中文」（必要时加 English），粘贴上方描述与截图。
 5. 在「提交说明（Notes for certification）」中补充授权测试账号、作业入口与复现步骤。可附上以下说明。
-   > This extension exports study materials from Chaoxing, Yuketang, Ketangpai, Zhihuishu and ICVE for offline review. Open a completed assignment, select Word in the extension and click the matching platform button. Save the file and check the exported questions. Reopen the popup to see or clear the last export summary. The top bar also opens a standalone window. Document generation runs locally. The optional Vision OCR feature is disabled by default and requires the user's own OpenAI-compatible Vision API endpoint or local Ollama server. When enabled, images in questions, options, submitted answers, reference answers and explanations are sent to that endpoint.
+   > This extension exports study materials from Chaoxing, Yuketang, Ketangpai, Zhihuishu, ICVE and IPMPH for offline review. To test IPMPH, open a completed paper on tk.ipmph.com (viewPaper), select 人卫题库 and compare shared stems, answer choices and explanations with the original page. Open a completed assignment, select Word in the extension and click the matching platform button. Save the file and check the exported questions. Reopen the popup to see or clear the last export summary. The top bar also opens a standalone window. Document generation runs locally. The optional Vision OCR feature is disabled by default and requires the user's own OpenAI-compatible Vision API endpoint or local Ollama server. When enabled, images in questions, options, submitted answers, reference answers and explanations are sent to that endpoint.
 6. 提交审核，跟踪开发者后台的审核状态。
 
 ### 路线 B：Chrome Web Store（覆盖全部 Chrome 用户）

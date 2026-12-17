@@ -22,6 +22,11 @@ const platformConfigs = {
   icve: {
     name: '智慧职教',
     pageHint: '请在智慧职教学习空间打开已批改的作业详情，再导出'
+  },
+  ipmph: {
+    name: '人卫题库',
+    hosts: ['ipmph.com'],
+    pageHint: '请在人卫题库（tk.ipmph.com）的试卷查看、作业或错题页面使用此按钮'
   }
 };
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "KK 星题目导出助手",
-  "version": "1.5.7",
-  "description": "从学习通、长江雨课堂、课堂派、智慧树和智慧职教导出题目（含填空与视觉识图），保存为 Word、HTML/PDF 或 Markdown",
+  "version": "1.6.0",
+  "description": "从学习通、雨课堂、课堂派、智慧树、智慧职教与人卫题库导出题目（含填空与视觉识图），保存为 Word、HTML/PDF 或 Markdown",
   "icons": {
     "16": "assets/icon16.png",
     "48": "assets/icon48.png",
@@ -24,6 +24,7 @@
     "http://*.ketangpai.com/*",
     "https://*.zhihuishu.com/*",
     "https://*.icve.com.cn/*",
+    "https://*.ipmph.com/*",
     "https://*.edu.cn/*"
   ],
   "optional_host_permissions": [
@@ -51,6 +52,7 @@
         "http://ketangpai.com/*",
         "http://*.ketangpai.com/*",
         "https://*.zhihuishu.com/*",
+        "https://*.ipmph.com/*",
         "https://*.edu.cn/*"
       ],
       "js": [

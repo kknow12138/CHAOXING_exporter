@@ -670,6 +670,12 @@ body.is-standalone .app {
   border: 1px solid #ffedd5;
 }
 
+.icon-ipmph {
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #ffe4e6;
+}
+
 .platform-meta {
   min-width: 0;
 }

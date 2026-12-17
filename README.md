@@ -1,6 +1,6 @@
 # KK 星题目导出助手
 
-一个浏览器扩展，可以把学习通（超星）、长江雨课堂、课堂派、智慧树和智慧职教页面中的题目导出为 Word、HTML 或 Markdown 文件，方便离线复习。
+一个浏览器扩展，可以把学习通（超星）、长江雨课堂、课堂派、智慧树、智慧职教和人卫题库页面中的题目导出为 Word、HTML 或 Markdown 文件，方便离线复习。
 
 > 另提供 **Python 命令行版**（`py_exporter/`），通过学习通接口登录后批量抓取已完成作业并导出为 Word / JSON / Markdown，详见 [py_exporter/README.md](py_exporter/README.md)。
 
@@ -19,7 +19,7 @@
 - 支持选择题、判断题、填空题、简答题等各种题型
 - 导出为 Word、HTML 或 Markdown，也可打开 HTML 后打印为 PDF
 - 可选用兼容 OpenAI 的视觉接口或本地 Ollama 识别图片中的文字与公式
-- 支持学习通（超星）、长江雨课堂、课堂派、智慧树（知到）、智慧职教
+- 支持学习通（超星）、长江雨课堂、课堂派、智慧树（知到）、智慧职教和人卫题库
 - 支持长江雨课堂 AI 学习空间作业标签中的测试题逐题抓取
 - 兼容 Edge 和 Chrome 浏览器
 
@@ -27,7 +27,11 @@
 
 扩展从 v1.5.7 起更名为「KK 星题目导出助手」。安装旧版时，浏览器中显示的名称为「题目导出助手」。
 
-**第一步**　下载并解压 [Chrome / Edge 用户安装包 v1.5.3](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v1.5.3/chaoxing-exporter-v1.5.3.zip)。[发布页](https://github.com/kknow12138/CHAOXING_exporter/releases/latest)中以 `-store.zip` 结尾的文件用于商店提交，`.exe` 是独立的命令行工具。
+**Edge 用户**可从 [Microsoft Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/kbmlikfjfpimeojilogffinlfohmapai) 安装。人卫题库支持从 v1.6.0 开始，请查看已安装版本。
+
+**手动安装**
+
+**第一步**　下载并解压 [main 分支源码](https://github.com/kknow12138/CHAOXING_exporter/archive/refs/heads/main.zip)。仓库已包含编译好的扩展文件，解压后保留包含 `manifest.json` 的目录。也可在 [发布页](https://github.com/kknow12138/CHAOXING_exporter/releases/latest) 下载指定版本的用户安装包。`-store.zip` 用于商店提交，`.exe` 是独立的命令行工具。
 
 **第二步：** 点击浏览器右上角的扩展图标 🧩，在弹出菜单底部点击「**管理扩展程序**」。
 
@@ -52,6 +56,8 @@
 **可选视觉识图**　在「视觉识图」中选择服务商或本地 Ollama，填写接口地址和所需密钥，拉取模型或手动填写视觉模型名称。测试连接后选择保留原图或仅保留识别文字。识别失败时会保留原图。拉取模型、测试连接和识图都会访问配置的接口，服务商可能收取费用。普通导出无需配置模型。
 
 **雨课堂学习空间**　打开已提交的作业，等答题卡和题目显示后，选择 Word、HTML / PDF 或 Markdown，点击「雨课堂」旁的「导出」。如果每页只显示一道题，扩展会自动切换题号并展开可查看的解析。请保持插件窗口打开，导出期间不要手动切题。完成后会回到原题。
+
+**人卫题库（中国医学教育题库）**　在 `tk.ipmph.com` 打开已完成的试卷详情页（`viewPaper`），等待题目加载后，点击「人卫题库」旁的「导出」。A3、A4 型题的共用题干和图片保留在每组首题，后续小题标明引用。B1 型题的共用选项会配到每道小题。学生答案与正确答案分开显示，页面上的「暂无解析」会被省略。
 
 **智慧职教学习空间**　打开已批改的作业详情，等题目加载完成后，选择 Word、HTML / PDF 或 Markdown，点击「智慧职教」旁的「导出」。选择题按当前页面的题号和选项顺序导出。正确答案和解析以页面显示为准，导出题数可与右侧答题卡核对。
 
@@ -147,6 +153,12 @@ python3 -m venv .venv
 - Webpack - 打包工具
 
 ## 更新日志
+
+### v1.6.0 · 2026-12-17（新增人卫题库适配）
+
+- 新增人民卫生出版社中国医学教育题库（`tk.ipmph.com`）支持，完整适配 A1/A2、A3/A4 共用题干、B1 共用备选答案、X 型多选、填空与主观题，保留学生答案、正确答案、解析与图片。
+
+[完整更新日志](CHANGELOG.md)
 
 ### v1.5.7 · 2026-12-17（项目更名）
 

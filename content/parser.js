@@ -11,8 +11,10 @@ class QuestionExportParser {
       ...this.platformConfigs.ketangpai.questionContainer,
       ...this.platformConfigs.zhihuishu.questionContainer,
       ...this.platformConfigs.icve.questionContainer,
+      ...this.platformConfigs.ipmph.questionContainer,
       ...this.platformConfigs.generic.questionContainer
     ])];
+    this._ipmphMeta = new WeakMap();
     this.mergedOptionSelectors = [
       ...this.selectors.options,
       ...this.platformConfigs.generic.options
@@ -478,6 +480,14 @@ class QuestionExportParser {
         questionContainer: ['.viewExam .subjectList > .subjectDet'],
         options: ['.optionList label.el-radio', '.optionList label.el-checkbox']
       },
+      ipmph: {
+        pageTitle: ['.table tbody td', 'h1', 'h2'],
+        questionContainer: ['.list_papers'],
+        questionTitle: ['.test_paper_head'],
+        options: ['ul > li'],
+        answerBox: ['.text_bt', '.jie'],
+        checkedMarker: ['.color_green', '.color_red'],
+      },
       generic: {
         questionContainer: [
           '[data-question-id]',
@@ -556,6 +566,10 @@ class QuestionExportParser {
       return 'zhihuishu';
     }
 
+    if (host.includes('ipmph.com')) {
+      return 'ipmph';
+    }
+
     return 'generic';
   }
 
@@ -567,6 +581,10 @@ class QuestionExportParser {
         throw new Error('智慧职教答题卡共 ' + total + ' 题，当前读取到 ' + questions.length + ' 题，请等待作业加载完成后重试');
       }
       return questions;
+    }
+
+    if (this.platform === 'ipmph') {
+      return this.findIpmphQuestions();
     }
 
     if (this.isYuketangExamResult) {
@@ -896,6 +914,10 @@ class QuestionExportParser {
       return this.parseIcveQuestion(questionElement, index);
     }
 
+    if (this.platform === 'ipmph') {
+      return this.parseIpmphQuestion(questionElement, index);
+    }
+
     if (this.isYuketangExamResult) {
       return this.parseYuketangExamResultQuestion(questionElement, index);
     }
@@ -934,6 +956,324 @@ class QuestionExportParser {
 
     question.type = this.inferQuestionType(question, questionElement);
     return question;
+  }
+
+  findIpmphQuestions() {
+    this._ipmphMeta = new WeakMap();
+    const results = [];
+    const blocks = Array.from(document.querySelectorAll('.list_papers'));
+
+    for (const block of blocks) {
+      const rawTypeLabel = this.cleanText(this.extractReadableText(block.querySelector('.list_papers_head')))
+        .replace(/^题型\s*[:：]\s*/, '');
+      const type = this.normalizeIpmphType(rawTypeLabel);
+
+      // 情况 1：A3 / A4 共用题干（block 直接子元素含 .test_paper_head，且下方 .test_paper 包含多道小题）
+      const directSharedHead = block.querySelector(':scope > .test_paper_head');
+      const outerPaper = block.querySelector(':scope > .test_paper');
+
+      if (directSharedHead && outerPaper) {
+        const sharedStemText = this.cleanText(this.extractReadableText(directSharedHead, { preserveBlanks: true }));
+        const sharedRange = sharedStemText.match(/^[（(][^）)]+[）)]/)?.[0] || '';
+        const sharedStemImages = this.extractImagesFromNode(directSharedHead);
+
+        const subChildren = Array.from(outerPaper.children);
+        let subIndex = 0;
+        for (let i = 0; i < subChildren.length; i += 1) {
+          const child = subChildren[i];
+          const headEl = child.matches('.test_paper')
+            ? child.querySelector(':scope > .test_paper_head')
+            : null;
+          if (!headEl) continue;
+
+          // 向后收集紧跟的选项容器、答案 <p class="text_bt">、解析 .jie，直到下一小题或结尾
+          let optionsUl = child.querySelector('ul');
+          let answerBar = child.querySelector('.text_bt');
+          let analysisNode = child.querySelector('.jie');
+
+          for (let j = i + 1; j < subChildren.length; j += 1) {
+            const sib = subChildren[j];
+            if (sib.matches('.test_paper') && sib.querySelector(':scope > .test_paper_head')) {
+              break;
+            }
+            if (!optionsUl && sib.matches('.test_paper')) {
+              optionsUl = sib.querySelector('ul') || optionsUl;
+            }
+            if (!answerBar && (sib.matches('.text_bt') || sib.querySelector('.text_bt'))) {
+              answerBar = sib.matches('.text_bt') ? sib : sib.querySelector('.text_bt');
+            }
+            if (!analysisNode && (sib.matches('.jie') || sib.querySelector('.jie'))) {
+              analysisNode = sib.matches('.jie') ? sib : sib.querySelector('.jie');
+            }
+          }
+
+          this._ipmphMeta.set(headEl, {
+            kind: 'shared-stem',
+            type,
+            sharedStemText: subIndex === 0 ? sharedStemText : (sharedRange ? `（同${sharedRange.slice(1, -1)}）` : ''),
+            sharedStemImages: subIndex === 0 ? sharedStemImages : [],
+            optionsUl,
+            answerBar,
+            analysisNode
+          });
+          results.push(headEl);
+          subIndex += 1;
+        }
+        continue;
+      }
+
+      if (!outerPaper) continue;
+
+      // 情况 2：B1 共用备选答案（outerPaper 内含顶层 ul + 多个子 .test_paper 小题）
+      const childPapers = Array.from(outerPaper.children).filter(
+        (el) => el.matches('.test_paper') && el.querySelector(':scope > .test_paper_head')
+      );
+      if (childPapers.length > 0) {
+        const sharedOptionsUl = outerPaper.querySelector(':scope > ul');
+        const sharedHead = outerPaper.querySelector(':scope > .test_paper_head');
+        const sharedHeaderText = this.cleanText(this.extractReadableText(sharedHead));
+        const sharedChildren = Array.from(outerPaper.children);
+
+        for (let i = 0; i < sharedChildren.length; i += 1) {
+          const child = sharedChildren[i];
+          const headEl = child.matches('.test_paper')
+            ? child.querySelector(':scope > .test_paper_head')
+            : null;
+          if (!headEl) continue;
+
+          const answerBar = child.querySelector('.text_bt');
+          let analysisNode = child.querySelector('.jie');
+          for (let j = i + 1; j < sharedChildren.length; j += 1) {
+            const sib = sharedChildren[j];
+            if (sib.matches('.test_paper') && sib.querySelector(':scope > .test_paper_head')) {
+              break;
+            }
+            if (!analysisNode && (sib.matches('.jie') || sib.querySelector('.jie'))) {
+              analysisNode = sib.matches('.jie') ? sib : sib.querySelector('.jie');
+            }
+          }
+
+          this._ipmphMeta.set(headEl, {
+            kind: 'shared-options',
+            type,
+            sharedHeaderText,
+            optionsUl: sharedOptionsUl,
+            answerBar,
+            analysisNode
+          });
+          results.push(headEl);
+        }
+        continue;
+      }
+
+      // 情况 3：独立单题（A1 / A2 / X / 判断 / 填空 / 简答 / 名词解释 / 病例分析）
+      const headEl = outerPaper.querySelector(':scope > .test_paper_head') || outerPaper.querySelector('.test_paper_head');
+      if (!headEl) continue;
+
+      this._ipmphMeta.set(headEl, {
+        kind: 'single',
+        type,
+        optionsUl: outerPaper.querySelector(':scope > ul') || outerPaper.querySelector('ul'),
+        answerBar: outerPaper.querySelector('.text_bt'),
+        analysisNode: outerPaper.querySelector('.jie'),
+        container: outerPaper
+      });
+      results.push(headEl);
+    }
+
+    return results;
+  }
+
+  normalizeIpmphType(rawType) {
+    const cleaned = this.cleanText(rawType).replace(/型题$/, '').trim();
+    if (!cleaned) return '单选题';
+    if (/^(A1|A2|A3|A4|B1)$/i.test(cleaned)) {
+      return `${cleaned.toUpperCase()}型题`;
+    }
+    if (/^X$/i.test(cleaned)) {
+      return 'X型题（多选）';
+    }
+    if (/多选/.test(cleaned)) return '多选题';
+    if (/单选/.test(cleaned)) return '单选题';
+    if (/判断/.test(cleaned)) return '判断题';
+    if (/填空/.test(cleaned)) return '填空题';
+    if (/名词解释/.test(cleaned)) return '名词解释';
+    if (/简答|问答/.test(cleaned)) return '简答题';
+    if (/论述/.test(cleaned)) return '论述题';
+    if (/病例分析/.test(cleaned)) return '病例分析题';
+    return cleaned;
+  }
+
+  extractIpmphOptions(ulElement) {
+    if (!ulElement) return [];
+    const options = [];
+    const seen = new Set();
+    const items = Array.from(ulElement.querySelectorAll(':scope > li'));
+
+    items.forEach((li, idx) => {
+      const images = this.extractImagesFromNode(li);
+      const xhNode = li.querySelector('.xh');
+      let label = '';
+      let text = '';
+
+      if (xhNode) {
+        label = this.cleanText(this.extractReadableText(xhNode)).replace(/[.．、:：\s]+$/g, '').toUpperCase();
+        const clone = this.cloneForExtraction(li);
+        clone.querySelectorAll('.xh').forEach((n) => n.remove());
+        text = this.cleanText(this.extractReadableText(clone));
+      } else {
+        const raw = this.cleanText(this.extractReadableText(li));
+        const parsed = this.parseOptionText(raw);
+        label = parsed.label || String.fromCharCode(65 + idx);
+        text = parsed.text;
+      }
+
+      if (!text && images.length === 0) return;
+      const finalLabel = label || String.fromCharCode(65 + idx);
+      const finalText = text || '图片选项';
+      const key = `${finalLabel}-${finalText}-${images.map((img) => img.src).join('|')}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      options.push({
+        label: finalLabel,
+        text: finalText,
+        images,
+        isChecked: false
+      });
+    });
+
+    return options;
+  }
+
+  extractIpmphAnswerPair(answerBar) {
+    let correctAnswer = null;
+    let myAnswer = null;
+    let answerImages = [];
+    let myAnswerImages = [];
+
+    if (!answerBar) {
+      return { correctAnswer, myAnswer, answerImages, myAnswerImages };
+    }
+
+    const labelNodes = Array.from(answerBar.querySelectorAll('.answer'));
+    for (const labelNode of labelNodes) {
+      const labelText = this.cleanText(this.extractReadableText(labelNode));
+      let valueNode = labelNode.nextElementSibling;
+      while (valueNode && !valueNode.matches('.answer_d') && !valueNode.matches('.answer')) {
+        valueNode = valueNode.nextElementSibling;
+      }
+      if (!valueNode || !valueNode.matches('.answer_d')) continue;
+
+      const valueText = this.cleanText(this.extractReadableText(valueNode));
+      const valueImages = this.extractImagesFromNode(valueNode);
+
+      if (/正确答案|参考答案|标准答案/.test(labelText)) {
+        correctAnswer = valueText || null;
+        answerImages = valueImages;
+      } else if (/学生答案|我的答案/.test(labelText)) {
+        myAnswer = valueText || null;
+        myAnswerImages = valueImages;
+      }
+    }
+
+    return { correctAnswer, myAnswer, answerImages, myAnswerImages };
+  }
+
+  parseIpmphQuestion(headEl, index) {
+    const meta = this._ipmphMeta?.get(headEl) || {};
+    const rawHead = this.cleanText(this.extractReadableText(headEl, { preserveBlanks: true }));
+    const numMatch = rawHead.match(/^(\d+)\s*[.．、]\s*/);
+    const number = numMatch ? Number(numMatch[1]) : index + 1;
+    const scoreMatch = rawHead.match(/[（(]\s*(\d+(?:\.\d+)?)\s*分\s*[）)]\s*$/);
+    const score = scoreMatch ? Number(scoreMatch[1]) : null;
+
+    let stemText = rawHead
+      .replace(/^\d+\s*[.．、]\s*/, '')
+      .replace(/\s*[（(]\s*\d+(?:\.\d+)?\s*分\s*[）)]\s*$/, '')
+      .trim();
+
+    const ownStemImages = this.extractImagesFromNode(headEl);
+    const titleImages = this.dedupeImages([
+      ...(meta.sharedStemImages || []),
+      ...ownStemImages
+    ]);
+
+    if (!stemText && titleImages.length > 0) {
+      stemText = '图片题目';
+    }
+
+    const title = meta.sharedStemText
+      ? `${meta.sharedStemText}\n${stemText}`
+      : stemText;
+
+    const options = this.extractIpmphOptions(meta.optionsUl);
+    const {
+      correctAnswer: rawCorrect,
+      myAnswer: rawMine,
+      answerImages,
+      myAnswerImages
+    } = this.extractIpmphAnswerPair(meta.answerBar);
+
+    const isChoice = options.length > 0;
+    const compactCorrect = (rawCorrect || '').toUpperCase().replace(/[\s、,，;；]+/g, '');
+    const compactMine = (rawMine || '').toUpperCase().replace(/[\s、,，;；]+/g, '');
+
+    const correctLabels = isChoice && /^[A-H]+$/.test(compactCorrect)
+      ? options.map((opt) => opt.label).filter((lbl) => compactCorrect.includes(lbl))
+      : [];
+
+    if (isChoice && /^[A-H]+$/.test(compactMine)) {
+      options.forEach((opt) => {
+        opt.isChecked = compactMine.includes(opt.label);
+      });
+    }
+
+    const formatChoiceAnswer = (raw, compact) => {
+      if (!raw) return null;
+      if (isChoice && /^[A-H]+$/.test(compact)) {
+        const matched = compact
+          .split('')
+          .map((lbl) => options.find((opt) => opt.label === lbl))
+          .filter(Boolean);
+        if (matched.length > 0) {
+          return matched.map((opt) => `${opt.label}. ${opt.text}`).join('、');
+        }
+        return compact.split('').join('、');
+      }
+      return raw;
+    };
+
+    const correctAnswer = isChoice ? formatChoiceAnswer(rawCorrect, compactCorrect) : rawCorrect;
+    let myAnswer = isChoice ? formatChoiceAnswer(rawMine, compactMine) : rawMine;
+
+    if (!isChoice && !myAnswer && meta.container) {
+      const inputBlanks = this.extractInputBlanks(meta.container);
+      myAnswer = this.formatBlankList(inputBlanks);
+    }
+
+    const rawAnalysis = this.cleanText(this.extractReadableText(meta.analysisNode));
+    const analysis = rawAnalysis && rawAnalysis !== '暂无解析' ? rawAnalysis : null;
+    const analysisImages = this.extractImagesFromNode(meta.analysisNode);
+
+    const type = meta.type || this.inferQuestionType({ title, options, answer: correctAnswer }, headEl);
+
+    return {
+      number,
+      type,
+      title,
+      titleImages,
+      options,
+      myAnswer,
+      myAnswerImages,
+      correctAnswer,
+      answer: correctAnswer,
+      correctLabels,
+      answerImages,
+      analysis,
+      analysisImages,
+      score
+    };
   }
 
   parseIcveQuestion(element, index) {
@@ -2511,6 +2851,11 @@ class QuestionExportParser {
   }
 
   extractPageTitle() {
+    if (this.platform === 'ipmph') {
+      const ipmphTitle = this.extractIpmphPageTitle();
+      if (ipmphTitle) return ipmphTitle;
+    }
+
     for (const selector of this.selectors.pageTitle) {
       const titleElement = document.querySelector(selector);
       if (titleElement) {
@@ -2522,6 +2867,25 @@ class QuestionExportParser {
     }
 
     return this.sanitizePageTitle(document.title || '题目导出');
+  }
+
+  extractIpmphPageTitle() {
+    const tables = Array.from(document.querySelectorAll('table'));
+    for (const table of tables) {
+      const theads = Array.from(table.querySelectorAll('thead'));
+      for (const thead of theads) {
+        const ths = Array.from(thead.querySelectorAll('th'));
+        const nameIdx = ths.findIndex((th) => /作业名称|试卷名称|考试名称|测验名称/.test(this.cleanText(this.extractReadableText(th))));
+        if (nameIdx < 0) continue;
+        const nextTbody = thead.nextElementSibling;
+        if (nextTbody && nextTbody.tagName === 'TBODY') {
+          const tds = Array.from(nextTbody.querySelectorAll('td'));
+          const val = this.cleanText(this.extractReadableText(tds[nameIdx]));
+          if (val) return val;
+        }
+      }
+    }
+    return '';
   }
 
   sanitizePageTitle(title) {
@@ -3213,11 +3577,15 @@ class QuestionExportParser {
       return '未找到智慧职教题目，请打开已批改的作业详情，等待题目加载完成后重试。';
     }
 
+    if (this.platform === 'ipmph') {
+      return '未找到人卫题库题目，请确认已打开试卷查看、作业详情或错题页面，等待题目加载完成后重试。';
+    }
+
     if (this.platform === 'yuketang' && document.querySelector('.btn-quiz')) {
       return '当前是长江雨课堂的考试总览页，不是试卷详情页。请先点击“查看试卷”进入题目页，再使用扩展导出。';
     }
 
-    return '未找到题目，请确认当前页面是学习通、长江雨课堂、课堂派或智慧树的答题/作业/试卷页面。请打开浏览器控制台（F12）查看详细信息。';
+    return '未找到题目，请确认当前页面是学习通、长江雨课堂、课堂派、智慧树、智慧职教或人卫题库的答题/作业/试卷页面。请打开浏览器控制台（F12）查看详细信息。';
   }
 }
 
