@@ -4,9 +4,9 @@
 
 > 另提供 **Python 命令行版**（`py_exporter/`），通过学习通接口登录后批量抓取已完成作业并导出为 Word / JSON / Markdown，详见 [py_exporter/README.md](py_exporter/README.md)。
 
-## Pro v2.0.0
+## Pro v2.0.1
 
-[下载 Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.0/kk-exporter-pro-v2.0.0-store.zip) · [查看版本说明](https://github.com/kknow12138/CHAOXING_exporter/releases/tag/v2.0.0) · [隐私政策](PRIVACY.md)
+[下载 Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.1/kk-exporter-pro-v2.0.1-store.zip) · [查看版本说明](https://github.com/kknow12138/CHAOXING_exporter/releases/tag/v2.0.1) · [隐私政策](PRIVACY.md)
 
 Pro 安装包保留六个平台的基础导出功能，无需激活即可使用。打开已完成的作业或试卷，选择格式，再点击置顶的「导出当前页」。未识别平台时，可以从列表中手动选择。
 
@@ -48,7 +48,7 @@ Pro 高级功能需另购离线授权。季卡自首次激活起有效三个自�
 
 **手动安装**
 
-**第一步**　选择 [Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.0/kk-exporter-pro-v2.0.0-store.zip) 或 [免费版源码包](https://github.com/kknow12138/CHAOXING_exporter/archive/refs/heads/main.zip)，解压到固定位置，保留包含 `manifest.json` 的目录。
+**第一步**　选择 [Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.1/kk-exporter-pro-v2.0.1-store.zip) 或 [免费版源码包](https://github.com/kknow12138/CHAOXING_exporter/archive/refs/heads/main.zip)，解压到固定位置，保留包含 `manifest.json` 的目录。
 
 **第二步：** 点击浏览器右上角的扩展图标 🧩，在弹出菜单底部点击「**管理扩展程序**」。
 
@@ -170,6 +170,12 @@ python3 -m venv .venv
 - Webpack - 打包工具
 
 ## 更新日志
+
+### v2.0.1 · 2026-12-17（智慧树新形态课程导出修复）
+
+- 在智慧树「新形态课程」的历史答题页，按章节名称生成文件名，正确区分单选题、多选题和判断题，保留题干及配图。
+- 修复浏览器翻译把 A 项标号改成“一个。”后漏掉首个选项的问题。
+- 分开导出个人作答、参考答案和解析，去除判题提示和重复的解析。页面未公布参考答案时留空。
 
 ### v2.0.0 · 2026-12-17（KK 星题目导出助手 Pro）
 
