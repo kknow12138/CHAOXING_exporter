@@ -4,6 +4,23 @@
 
 > 另提供 **Python 命令行版**（`py_exporter/`），通过学习通接口登录后批量抓取已完成作业并导出为 Word / JSON / Markdown，详见 [py_exporter/README.md](py_exporter/README.md)。
 
+## Pro v2.0.0
+
+[下载 Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.0/kk-exporter-pro-v2.0.0-store.zip) · [查看版本说明](https://github.com/kknow12138/CHAOXING_exporter/releases/tag/v2.0.0) · [隐私政策](PRIVACY.md)
+
+Pro 安装包保留六个平台的基础导出功能，无需激活即可使用。打开已完成的作业或试卷，选择格式，再点击置顶的「导出当前页」。未识别平台时，可以从列表中手动选择。
+
+| 功能 | 免费使用 | 激活 Pro 后 |
+| --- | --- | --- |
+| 导出 | 不限题数，支持 DOCX、HTML、Markdown，可从 HTML 打印为 PDF | 包含全部免费功能 |
+| 复习册 | 全部题目，答案随题 | 可只导出错题，答案可集中到文末或隐藏 |
+| 排版 | 标准默认 | 另有五套预设，可调整中英文字体、字号、行距和页边距 |
+| 识图与进度 | 可选视觉识图、独立窗口、进度恢复 | 同免费功能 |
+
+Pro 高级功能需另购离线授权。季卡自首次激活起有效三个自然月，买断版永久有效。在「授权」页粘贴授权码并点击「验签并激活 Pro」。视觉识图使用你自行配置的接口，第三方服务可能另行收费。
+
+本仓库的 `main` 分支保留免费版 v1.6.0 源码。安装 Pro 请使用上方的正式 ZIP，GitHub 自动生成的 Source code 压缩包对应免费版代码。
+
 ## 使用声明
 
 - 本项目仅供**个人学习与复习归档**使用，请勿用于考试作弊或任何违反学校、平台规定的行为。
@@ -27,11 +44,11 @@
 
 扩展从 v1.5.7 起更名为「KK 星题目导出助手」。安装旧版时，浏览器中显示的名称为「题目导出助手」。
 
-**Edge 用户**可从 [Microsoft Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/kbmlikfjfpimeojilogffinlfohmapai) 安装。人卫题库支持从 v1.6.0 开始，请查看已安装版本。
+**Edge 用户**可从 [Microsoft Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/kbmlikfjfpimeojilogffinlfohmapai) 安装。商店版本以审核上线进度为准。人卫题库从 v1.6.0 起支持，专业复习册从 v2.0.0 起支持。
 
 **手动安装**
 
-**第一步**　下载并解压 [main 分支源码](https://github.com/kknow12138/CHAOXING_exporter/archive/refs/heads/main.zip)。仓库已包含编译好的扩展文件，解压后保留包含 `manifest.json` 的目录。也可在 [发布页](https://github.com/kknow12138/CHAOXING_exporter/releases/latest) 下载指定版本的用户安装包。`-store.zip` 用于商店提交，`.exe` 是独立的命令行工具。
+**第一步**　选择 [Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.0/kk-exporter-pro-v2.0.0-store.zip) 或 [免费版源码包](https://github.com/kknow12138/CHAOXING_exporter/archive/refs/heads/main.zip)，解压到固定位置，保留包含 `manifest.json` 的目录。
 
 **第二步：** 点击浏览器右上角的扩展图标 🧩，在弹出菜单底部点击「**管理扩展程序**」。
 
@@ -153,6 +170,14 @@ python3 -m venv .venv
 - Webpack - 打包工具
 
 ## 更新日志
+
+### v2.0.0 · 2026-12-17（KK 星题目导出助手 Pro）
+
+- 识别到学习平台后，将「导出当前页」置顶。调整窄弹窗和独立窗口的按钮排列，合并重复的进度提示，支持清除最近一次导出记录。
+- 新增错题复习册。保留原题号及共用题干，未批改或依据不足的题目单列为待判定。
+- 答案可随题显示、集中到文末或完全隐藏。新增期末紧凑、模拟考试、背诵复习、错题整理和医学题库五套排版预设。
+- 修复 DOCX 多行题干在 WPS 中字距过大和题间多余空行的问题。
+- 原有基础功能继续免费。高级功能使用本机离线授权，支持首次激活起三个自然月的季卡和永久买断。移除授权后，本机保留首次激活时间。
 
 ### v1.6.0 · 2026-12-17（新增人卫题库适配）
 

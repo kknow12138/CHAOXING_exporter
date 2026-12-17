@@ -4,7 +4,7 @@
 
 ## 中文说明
 
-本政策适用于「KK 星题目导出助手」浏览器扩展（原名「题目导出助手」）。扩展在浏览器中生成 Word、HTML 或 Markdown 文件，供个人复习和归档。开发者不设数据接收服务器，不收集或出售个人数据。扩展不含广告追踪或第三方统计工具。
+本政策适用于「KK 星题目导出助手」（原名「题目导出助手」）及「KK 星题目导出助手 Pro」浏览器扩展。扩展在浏览器中生成 Word、HTML 或 Markdown 文件，供个人复习和归档。开发者不设数据接收服务器，不收集或出售个人数据。扩展不含广告追踪或第三方统计工具。
 
 ### 普通导出
 
@@ -22,6 +22,12 @@
 - 如果填写了 API Key，扩展会用它向配置的接口进行身份验证。开发者不接收这些请求或密钥。第三方服务如何保存、处理请求数据取决于该服务的政策。
 - 选择本机 Ollama 地址时，识别请求会发送到本机服务。学习平台资源仍可能需要联网加载。
 
+### Pro 复习册与离线授权
+
+从 v2.0.0 起，扩展在浏览器内筛选错题、统计作答情况并排版。题集范围、答案位置、排版预设、字体、字号、行距和页边距保存在本机。可在「排版」页恢复默认设置。
+
+激活时，扩展在本机验证签名，并在浏览器本地存储中保存当前授权码原文，以及按授权编号区分的档位和首次激活时间。授权码可包含持有人、授权编号、签发时间、有效期及已授权功能。扩展不会把这些信息发送给开发者或视觉识图服务。季卡从首次激活起计算三个自然月。「移除授权」会清除当前授权码，保留首次激活记录，以便重新激活时沿用原到期时间。如需清除全部本地记录，可卸载扩展，这也会清除扩展设置。请自行妥善保存授权码，不要在公开反馈中粘贴。
+
 ### 本地配置与权限
 
 - 扩展在本机保存最近一次导出的任务状态，包括平台、格式、题目数量、进度、时间、识图统计及可能的错误提示。重新打开弹窗时可查看进度或上次导出摘要。新任务会覆盖原记录，也可在「上次导出记录」旁点击「清除」。清除记录不会删除已下载的文件。
@@ -37,7 +43,7 @@
 
 ## English
 
-This policy applies to the “KK 星题目导出助手” browser extension, formerly called “题目导出助手” (Question Exporter). It creates Word, HTML and Markdown files in your browser for personal study and archiving. The developer operates no server to receive your data and does not collect or sell personal data. The extension contains no advertising trackers or third-party analytics.
+This policy covers the “KK 星题目导出助手” browser extension, formerly called “题目导出助手” (Question Exporter), and its Pro edition. It creates Word, HTML and Markdown files in your browser for personal study and archiving. The developer operates no server to receive your data and does not collect or sell personal data. The extension contains no advertising trackers or third-party analytics.
 
 ### Standard export
 
@@ -54,6 +60,12 @@ The extension may request assignment data, fonts and images from learning platfo
 - Fetching models requests a list from the configured service. Testing the connection sends a built-in sample image and a short prompt. You can use either action independently of an export.
 - If you provide an API key, the extension uses it to authenticate requests to your chosen endpoint. The developer does not receive these requests or keys. The service provider's policies govern its handling and retention of request data.
 - With a local Ollama endpoint, recognition requests go to the local service. Loading learning platform resources may still require network access.
+
+### Pro study booklets and offline licensing
+
+Starting with v2.0.0, the extension filters incorrect answers, computes review statistics and formats booklets in the browser. It stores your question scope, answer placement, layout preset, fonts, size, spacing and margins locally. You can reset these choices in the Layout tab.
+
+When you activate Pro, the extension verifies the signature locally and saves the active license code along with the plan and first activation time for each license ID in browser local storage. Codes may contain a holder name, ID, issue date, validity period and enabled features. The extension does not send this information to the developer or an OCR service. A quarterly plan lasts three calendar months from first activation. Removing a license clears the current code but retains the activation record so reactivating it preserves its original expiry. Uninstalling the extension clears its local records and settings. Keep a private copy of your code and omit it from public reports.
 
 ### Local settings and permissions
 
