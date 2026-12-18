@@ -1,6 +1,6 @@
 # KK 星题目导出助手隐私政策 / Privacy Policy
 
-生效日期 / Effective date 2026-12-17
+生效日期 / Effective date 2026-12-19
 
 ## 中文说明
 
@@ -12,7 +12,7 @@
 
 扩展会在匹配的学习平台页面初始化字体解析。打开弹窗时，扩展根据当前标签页的网址识别平台。点击「导出」后，扩展读取题干、选项、个人作答、参考答案、得分、解析及相关图片，并将生成的文件保存到你选择的位置。
 
-扩展可能向学习平台和资源提供方请求作业数据、字体和图片。内置字形映射表加载失败时，扩展会尝试从 `forestpolice.org` 获取备用映射表。普通导出不调用视觉模型。
+扩展可能向学习平台和资源提供方请求作业数据、字体和图片。内置字形映射表加载失败时，扩展会尝试从 `forestpolice.org` 获取备用映射表。未启用图片转文字时，普通导出不调用视觉模型。
 
 ### 可选视觉识图
 
@@ -21,6 +21,14 @@
 - **拉取模型**会向配置的服务请求模型列表。**测试连接**会发送扩展内置的测试图片和简短提示词。这两项操作均可独立于导出使用。
 - 如果填写了 API Key，扩展会用它向配置的接口进行身份验证。开发者不接收这些请求或密钥。第三方服务如何保存、处理请求数据取决于该服务的政策。
 - 选择本机 Ollama 地址时，识别请求会发送到本机服务。学习平台资源仍可能需要联网加载。
+
+### 整页识题与 OpenRouter 登录（Pro v2.1.0 起）
+
+点击滚动截取或追加当前屏时，扩展使用 `activeTab` 和 `scripting` 在当前网页截取可见区域。截图可能包含姓名、头像、题目、答案、作答或其他无关内容。发送前请检查预览并移除不需要的截图。截图和校对草稿仅保留在扩展窗口内存中，点击「清空」或关闭窗口可移除本地副本。
+
+整页识题独立于图片转文字开关。只有点击「确认发送并识别」才会向显示的模型接口发送截图、模型名称和转录提示词。相邻批次可能重复发送一屏。使用云端服务时，模型服务商及其下游提供方可能处理截图，适用其隐私及收费规则。清空本机内容不会撤销已发出的请求。
+
+可选的 OpenRouter 登录使用 `identity` 打开官方授权页，交换授权码后将密钥保存在浏览器的 `chrome.storage.session` 中，仅用于 OpenRouter 官方接口。插件不读取账号密码。退出插件内的登录或结束浏览器会话会清除本机凭据。需要撤销远端密钥时请前往 [OpenRouter 密钥管理](https://openrouter.ai/settings/keys)。
 
 ### Pro 复习册与离线授权
 
@@ -33,7 +41,7 @@
 - 扩展在本机保存最近一次导出的任务状态，包括平台、格式、题目数量、进度、时间、识图统计及可能的错误提示。重新打开弹窗时可查看进度或上次导出摘要。新任务会覆盖原记录，也可在「上次导出记录」旁点击「清除」。清除记录不会删除已下载的文件。
 - 使用独立窗口时，扩展会在切换或加载标签页时检查普通浏览器窗口中当前活动标签页的网址，以识别支持的学习平台。
 
-- `storage` 用于将识图开关、API 地址、API Key、模型名称和图片处理模式保存在当前浏览器的 `chrome.storage.local` 中。关闭识图会停止导出时的识图请求，已保存的配置仍会保留。要移除密钥，请清空密钥输入框并点击「保存配置」。
+- `storage` 用于将识图开关、API 地址、手动填写的 API Key、模型名称和图片处理模式保存在当前浏览器的 `chrome.storage.local` 中。关闭识图会停止导出时的识图请求，已保存的配置仍会保留。要移除密钥，请清空密钥输入框并点击「保存配置」。
 - `activeTab`、`scripting` 和学习平台站点权限用于识别当前平台、读取作业页面和嵌入式题卡，以及加载导出所需资源。扩展按需申请访问配置的视觉 API 站点的权限。
 - `downloads` 用于保存导出文件。已下载的文档由你自行保管和删除。
 
@@ -51,7 +59,7 @@ Starting with v1.6.0, content scripts also run on matching `ipmph.com` pages to 
 
 The extension initializes font processing on matching learning platform pages. When you open the popup, it uses the current tab URL to identify the platform. When you select Export, it reads questions, options, your responses, reference answers, scores, explanations and related images, then saves the document to the location you choose.
 
-The extension may request assignment data, fonts and images from learning platforms and resource hosts. If the bundled glyph map fails to load, it tries to retrieve a fallback map from `forestpolice.org`. Standard exports do not call a vision model.
+The extension may request assignment data, fonts and images from learning platforms and resource hosts. If the bundled glyph map fails to load, it tries to retrieve a fallback map from `forestpolice.org`. Standard exports do not call a vision model unless image OCR is enabled.
 
 ### Optional vision OCR
 
@@ -60,6 +68,14 @@ The extension may request assignment data, fonts and images from learning platfo
 - Fetching models requests a list from the configured service. Testing the connection sends a built-in sample image and a short prompt. You can use either action independently of an export.
 - If you provide an API key, the extension uses it to authenticate requests to your chosen endpoint. The developer does not receive these requests or keys. The service provider's policies govern its handling and retention of request data.
 - With a local Ollama endpoint, recognition requests go to the local service. Loading learning platform resources may still require network access.
+
+### Screen recognition and OpenRouter sign-in (Pro v2.1.0 and later)
+
+When you request a single capture or scrolling capture, the extension uses `activeTab` and `scripting` on the active web page. Screenshots can include names, profile pictures, questions, answers and unrelated material. Review them and remove unwanted images before sending. Captures and edits stay in the extension window’s memory until you clear them or close the window.
+
+Screen recognition is separate from the image OCR toggle. Only confirming the send action transmits screenshots, model name and transcription instructions to the displayed endpoint. Adjacent batches may repeat one screenshot. Cloud services and downstream model providers may process the images under their privacy and billing policies. Clearing local data cannot recall submitted requests.
+
+Optional OpenRouter sign-in uses `identity` to open the provider’s authorization page. The extension exchanges the authorization code for a key stored in `chrome.storage.session` and used exclusively for OpenRouter. It does not read your password. Signing out of the extension or ending the browser session clears the local credential. Revoke remote keys separately in [OpenRouter settings](https://openrouter.ai/settings/keys).
 
 ### Pro study booklets and offline licensing
 
@@ -72,7 +88,7 @@ When you activate Pro, the extension verifies the signature locally and saves th
 - The extension stores the latest export status locally, including the platform, format, question count, progress, timestamps, OCR counts and any error message. Reopening the popup shows the progress or the last export summary. A new export replaces the record. You can also select Clear next to the last export summary. Clearing it does not delete downloaded files.
 - In standalone mode, the extension checks the active tab URL in a regular browser window when tabs change or load to identify supported learning platforms.
 
-- `storage` saves your OCR preferences, endpoint, API key, model name and image mode in `chrome.storage.local` in your browser. Disabling OCR stops recognition during export and keeps your settings. To remove the key, clear the key field and save your settings.
+- `storage` saves your OCR preferences, endpoint, manually entered API key, model name and image mode in `chrome.storage.local` in your browser. Disabling OCR stops recognition during export and keeps your settings. To remove the key, clear the key field and save your settings.
 - `activeTab`, `scripting` and learning platform host permissions let the extension identify the platform, read assignments and embedded question panels, and load resources for export. Access to the configured vision API host is requested as needed.
 - `downloads` saves exported files. You control the storage and deletion of downloaded documents.
 

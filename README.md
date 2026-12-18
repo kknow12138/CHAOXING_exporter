@@ -4,11 +4,15 @@
 
 > 另提供 **Python 命令行版**（`py_exporter/`），通过学习通接口登录后批量抓取已完成作业并导出为 Word / JSON / Markdown，详见 [py_exporter/README.md](py_exporter/README.md)。
 
-## Pro v2.0.1
+## Pro v2.1.0
 
-[下载 Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.1/kk-exporter-pro-v2.0.1-store.zip) · [查看版本说明](https://github.com/kknow12138/CHAOXING_exporter/releases/tag/v2.0.1) · [隐私政策](PRIVACY.md)
+[下载 Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.1.0/kk-exporter-pro-v2.1.0-store.zip) · [查看版本说明](https://github.com/kknow12138/CHAOXING_exporter/releases/tag/v2.1.0) · [隐私政策](PRIVACY.md)
 
 Pro 安装包保留六个平台的基础导出功能，无需激活即可使用。打开已完成的作业或试卷，选择格式，再点击置顶的「导出当前页」。未识别平台时，可以从列表中手动选择。
+
+**整页识题**　遇到图片试卷或未适配的题目页面，可在「识图」中登录 OpenRouter 并选择视觉模型，也可使用自备接口或本机 Ollama。保存后，在「导出 → 整页识题」滚动截取当前网页。单题分页可在独立窗口逐屏追加，每次最多 32 屏。检查缩略图、移除无关截图并核对接收方后，点「确认发送并识别」。导出前请校对题干、选项、作答和跨屏内容。
+
+**数据与费用**　整页识题独立于普通导出的图片转文字开关。截图可能包含个人信息，只有确认后才会发送到所选模型服务。相邻批次可能重复发送一屏，服务商可能收费。OpenRouter 登录使用新增的 `identity` 权限，退出登录会清除本机会话凭据，撤销服务端密钥请前往 [OpenRouter 密钥管理](https://openrouter.ai/settings/keys)。
 
 | 功能 | 免费使用 | 激活 Pro 后 |
 | --- | --- | --- |
@@ -48,7 +52,7 @@ Pro 高级功能需另购离线授权。季卡自首次激活起有效三个自�
 
 **手动安装**
 
-**第一步**　选择 [Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.0.1/kk-exporter-pro-v2.0.1-store.zip) 或 [免费版源码包](https://github.com/kknow12138/CHAOXING_exporter/archive/refs/heads/main.zip)，解压到固定位置，保留包含 `manifest.json` 的目录。
+**第一步**　选择 [Pro 正式安装包](https://github.com/kknow12138/CHAOXING_exporter/releases/download/v2.1.0/kk-exporter-pro-v2.1.0-store.zip) 或 [免费版源码包](https://github.com/kknow12138/CHAOXING_exporter/archive/refs/heads/main.zip)，解压到固定位置，保留包含 `manifest.json` 的目录。
 
 **第二步：** 点击浏览器右上角的扩展图标 🧩，在弹出菜单底部点击「**管理扩展程序**」。
 
@@ -170,6 +174,12 @@ python3 -m venv .venv
 - Webpack - 打包工具
 
 ## 更新日志
+
+### v2.1.0 · 2026-12-19（整页识题与雨课堂导出）
+
+- 适配雨课堂旧版课堂测验和长江雨课堂成绩页，修复成绩页字体误判和评分说明混入答案的问题。旧版测验显示题卡总数时，导出前会核对题数。
+- 新增整页识题，可滚动截图、逐屏追加、预览后确认发送、逐题校对并导出。
+- 新增 OpenRouter 登录和退出，浏览器新增 `identity` 权限。保留手填 API 和本地模型。
 
 ### v2.0.1 · 2026-12-17（智慧树新形态课程导出修复）
 
